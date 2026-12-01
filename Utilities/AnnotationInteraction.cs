@@ -19,21 +19,34 @@ namespace hopperdraw
         private readonly DrawShape _before;
         private readonly NativeShapeUndoAction _undo;
         private bool _done,_down,_autoPan;
+        private readonly GH_CanvasMouseEvent _press;
+        private bool Context => _press.Button==MouseButtons.Right;
+        private static ContextMenuStrip _lastMenu;
         internal AnnotationInteraction(CanvasAnnotationController controller,GH_Canvas canvas,GH_CanvasMouseEvent e,NativeShapeObject obj=null,int handle=-1) : base(canvas,e,false)
         {
-            _controller=controller; _session=controller.Session; _object=obj; _handle=handle;
+            _press=e; _controller=controller; _session=controller.Session; _object=obj; _handle=handle;
             if(obj!=null) { obj.Attributes.PerformLayout(); _before=ShapeSnapshot.Clone(obj.Shape); _undo=new NativeShapeUndoAction(obj); }
         }
         public override GH_ObjectResponse RespondToMouseDown(GH_Canvas sender,GH_CanvasMouseEvent e)
         {
             if(_down || _done) return GH_ObjectResponse.Handled; _down=true;
-            if(_object==null && e.Clicks<2) _session.CompleteDraft(_session.Draft.Down(_session.DrawMode,P(e.CanvasLocation),e.ControlLocation,e.Clicks,Shift,_session.CanvasScale,_session.Smoothing));
+            if(!Context && _object==null && e.Clicks<2) _session.CompleteDraft(_session.Draft.Down(_session.DrawMode,P(e.CanvasLocation),e.ControlLocation,e.Clicks,Shift,_session.CanvasScale,_session.Smoothing));
             return GH_ObjectResponse.Handled;
         }
         private static bool Shift => (Control.ModifierKeys & Keys.Shift)!=0;
         public override GH_ObjectResponse RespondToMouseMove(GH_Canvas sender,GH_CanvasMouseEvent e)
         {
             if(_done) return GH_ObjectResponse.Handled;
+            if(Context)
+            {
+                if(AnnotationDraft.Moved(ControlPointDown,e.ControlLocation,SystemInformation.DragSize))
+                {
+                    _done=true;
+                    GH_AbstractInteraction navigation=(Control.ModifierKeys & Keys.Control)!=0 ? (GH_AbstractInteraction)new GH_ZoomInteraction(sender,_press) : new GH_PanInteraction(sender,_press);
+                    sender.ActiveInteraction=navigation; navigation.RespondToMouseMove(sender,e);
+                }
+                return GH_ObjectResponse.Handled;
+            }
             if(!_autoPan && AnnotationDraft.Moved(ControlPointDown,e.ControlLocation,SystemInformation.DragSize)) { sender.StartAutoPan(); _autoPan=true; }
             if(_object!=null)
             {
@@ -71,7 +84,7 @@ namespace hopperdraw
         }
         public override GH_ObjectResponse RespondToMouseDoubleClick(GH_Canvas sender,GH_CanvasMouseEvent e)
         {
-            if(!_done && _object==null)
+            if(!_done && !Context && _object==null)
             {
                 if(_session.DrawMode==1 || _session.DrawMode==3) _session.CompleteDraft(_session.Draft.Finish(_session.DrawMode,false));
                 _session.ExitDrawing();
@@ -80,8 +93,15 @@ namespace hopperdraw
         }
         public override GH_ObjectResponse RespondToMouseUp(GH_Canvas sender,GH_CanvasMouseEvent e)
         {
-            if(_done || e.Button!=MouseButtons.Left) return GH_ObjectResponse.Handled;
+            if(_done || e.Button!=_press.Button) return GH_ObjectResponse.Handled;
             _done=true; StopPan();
+            if(Context)
+            {
+                var menu=new ContextMenuStrip(); AnnotationMenuBuilder.Drawing(menu.Items,_session);
+                AnnotationMenuBuilder.Release(_lastMenu); _lastMenu=menu;
+                sender.BeginInvoke(new Action(()=> { if(!sender.IsDisposed) menu.Show(sender,e.ControlLocation); }));
+                return GH_ObjectResponse.Release;
+            }
             if(_object!=null)
             {
                 if(!ShapeSnapshot.Same(_before,_object.Shape))
@@ -101,7 +121,7 @@ namespace hopperdraw
         internal void Cancel()
         {
             if(_done) return; _done=true; StopPan();
-            if(_object!=null) _object.ReplaceShape(_before); else _session.Draft.Cancel();
+            if(_object!=null) _object.ReplaceShape(_before); else if(!Context) _session.Draft.Cancel();
         }
         private void StopPan() { if(_autoPan) { m_canvas.StopAutoPan(); _autoPan=false; } }
         public override void Destroy()

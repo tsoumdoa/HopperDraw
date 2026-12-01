@@ -4,22 +4,26 @@ Canvas annotations for Grasshopper in Rhino 8. Version 0.3.5-beta.
 
 ## Start drawing
 
-Add **Hopper Draw** from Params / Util, then press **D D** over the canvas.
+Press **D D** over any document's canvas; no component is needed.
 Choose Line (Z), Polyline (X), Rectangle (C), Curve (V), Pen (B), or Text (N).
 Drag to draw; click to add polyline/curve vertices; Enter finishes. Shift snaps.
-The bottom style bar edits the session pen. Pens are session-only.
+Escape cancels a draft, then exits drawing. Double-click empty canvas exits.
 
-Each new annotation is a separate native Grasshopper object, selected immediately
-on creation. Use GH selection, dragging, arrow-key nudge, Delete, Ctrl+G and
-copy/paste. Save/load and native add/move undo retain annotations independently
-of the temporary Hopper Draw component.
-
+Each annotation is a native Grasshopper object, selected on creation. GH handles
+selection, body dragging, nudge, Delete, grouping, clusters and copy/paste.
 New annotations default to **Behind wires**, with outline-only picking so a
-selection rectangle can start inside a backdrop. The temporary DrawOrder input
-can choose On top. Components, parameters and grips have pick precedence.
-All shape styles, revision clouds, architectural hatches and text borders/fills
-remain in the model. Native handle/style/text editing follows in the next branch;
-the temporary component's old list editor does not edit native objects.
+selection rectangle can start inside a backdrop. Choose Behind wires / On top
+in the annotation's context menu. Components, parameters and grips win picks.
+
+Select annotations to edit their vertices/endpoints or text-width handles.
+Double-click a text outline or choose **Edit text** from its context menu.
+The bottom style bar, context menus and number/Q/A style rows edit selected
+annotations; selected GH groups are not expanded into style targets. While
+drawing they edit the session pen. **Use selection style for drawing** copies
+an agreed selection style. Pens are session-only; defaults are black and 8 units.
+Styles include architectural hatches, revision clouds and text borders/fills.
+Each change has one GH undo record; cancelled handles restore the original.
+Custom front/back commands were removed because GH arrangement has no undo.
 
 ## Compatibility
 

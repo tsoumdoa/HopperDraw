@@ -544,14 +544,15 @@ namespace hopperdraw
         {
             if(after || e==null) return;
             if(message==0x201 || message==0x203 || message==0x204 || message==0x20a) { _deferredKey.Cancel(); _bar.CloseFlyout(); EndText(true,message==0x201 || message==0x203); }
-            if((message!=0x201 && message!=0x203) || !Eligible(e.Location)) return;
+            if((message!=0x201 && message!=0x203 && message!=0x204) || !Eligible(e.Location)) return;
             var mouse=new GH_CanvasMouseEvent(_canvas.Viewport,e); var p=mouse.CanvasLocation;
             if(ComponentAt(_canvas.Document,p)) return;
             // Selected handles have explicit regions, even when outside the shape's outline.
             var handleObject=Selected.Reverse().FirstOrDefault(o=>((NativeShapeAttributes)o.Attributes).HandleAt(p)>=0);
             int handle=handleObject==null ? -1 : ((NativeShapeAttributes)handleObject.Attributes).HandleAt(p);
             var drawing=DrawingOwner;
-            if(handle<0 && drawing==null) return;
+            if(handle<0 && drawing==null || message==0x204 && drawing==null) return;
+            if(message==0x204) { handle=-1; handleObject=null; }
             if(handle<0 && CanvasObjectAt(p)) return;
             var interaction=new AnnotationInteraction(this,_canvas,mouse,handleObject,handle);
             _canvas.ActiveInteraction=interaction; interaction.RespondToMouseDown(_canvas,mouse);
