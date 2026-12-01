@@ -133,7 +133,7 @@ namespace hopperdraw
             int recentIndex = 0;
             foreach (var c in Recent.ToArray()) Item(recent.DropDownItems, (++recentIndex).ToString() + " #" + c.ToArgb().ToString("X8"),
                 () => choose(c), true, uniform && color?.ToArgb() == c.ToArgb(), Preview(c, 1, DashStyle.Solid, true));
-            Item(items, "Customâ€¦", () =>
+            Item(items, "Custom…", () =>
             {
                 using (var dialog = new ColorDialog { Color = color ?? Color.Black, FullOpen = true }) if (dialog.ShowDialog() == DialogResult.OK) choose(dialog.Color);
             });
@@ -213,7 +213,7 @@ namespace hopperdraw
             };
             Palette(color.DropDownItems, texts.FirstOrDefault()?.TextColorOverride, Same(t => t.TextColorOverride?.ToArgb()), choose, false);
             Item(color.DropDownItems, "Use default black", () => choose(null), true, Same(t => t.TextColorOverride?.ToArgb()) && !texts[0].TextColorOverride.HasValue);
-            if (edit != null) Item(menu.DropDownItems, "Edit textâ€¦", edit, texts.Length == 1);
+            if (edit != null) Item(menu.DropDownItems, "Edit text…", edit, texts.Length == 1);
         }
         internal static void Selection(ToolStripItemCollection items, NativeShapeObject[] selected, DrawingSession session)
         {
