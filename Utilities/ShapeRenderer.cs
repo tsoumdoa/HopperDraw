@@ -24,11 +24,6 @@ namespace hopperdraw
             try
             {
                 if (shape is OpaqueShape || Editing(shape)) return;
-                if (shape is DrawShapeGroup group)
-                {
-                    foreach (var child in group.Children) Render(graphics, child, baseColor, baseWidth);
-                    return;
-                }
                 if (!ValidPoints(shape.GetPoints())) return;
                 float width = StyleValidation.EffectiveWidth(baseWidth, shape.ThicknessMultiplier);
                 using (var boundary = AnnotationGeometry.Boundary(shape))
@@ -52,7 +47,6 @@ namespace hopperdraw
 
         internal static void Ghost(Graphics g, DrawShape shape, Color basis, float scale)
         {
-            if (shape is DrawShapeGroup group) { foreach(var child in group.Children) Ghost(g,child,basis,scale); return; }
             try
             {
                 if (shape is OpaqueShape || Editing(shape) || shape.HasPaint(basis) || !ValidPoints(shape.GetPoints())) return;
@@ -65,7 +59,6 @@ namespace hopperdraw
 
         private static void Outline(Graphics g, DrawShape shape, bool selected, float scale)
         {
-            if (shape is DrawShapeGroup group) { foreach(var child in group.Children) Outline(g,child,selected,scale); return; }
             if (shape is OpaqueShape || Editing(shape)) return;
             using(var boundary=AnnotationGeometry.Boundary(shape))
             {
@@ -93,7 +86,7 @@ namespace hopperdraw
                 {
                     for (int i = 0; i < points.Length; i++)
                     {
-                        if (shape is DrawShapeGroup || !selected && i != hoveredPoint) continue;
+                        if (!selected && i != hoveredPoint) continue;
                         var pt = points[i];
                         graphics.FillRectangle(brush, pt.X - size / 2, pt.Y - size / 2, size, size);
                         graphics.DrawRectangle(pen, pt.X - size / 2, pt.Y - size / 2, size, size);

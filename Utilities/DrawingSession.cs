@@ -1,0 +1,49 @@
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using Grasshopper.GUI.Canvas;
+using Grasshopper.Kernel;
+namespace hopperdraw
+{
+    internal sealed class DrawingSession
+    {
+        internal readonly GH_Canvas Canvas;
+        internal readonly CanvasAnnotationController Controller;
+        internal readonly AnnotationDraft Draft = new AnnotationDraft();
+        internal DrawingSession(GH_Canvas canvas, CanvasAnnotationController controller) { Canvas = canvas; Controller = controller; }
+        internal bool Eligible => Canvas.Document != null && Environment.OSVersion.Platform == PlatformID.Win32NT;
+        internal GH_Document OnPingDocument() => Canvas.Document;
+        internal Color BorderColor => Color.Black;
+        internal float LineThickness => 8;
+        internal bool DrawingModeEnabled { get; private set; }
+        internal int DrawMode { get; private set; }
+        internal float CanvasScale => 1 / Math.Max(.01f, Canvas.Viewport.Zoom);
+        internal readonly DrawShape PenStyle = new FrameShape();
+        internal TextShape TextPen = new TextShape();
+        internal SmoothingLevel Smoothing = SmoothingLevel.Medium;
+        internal Color? PendingColorOverride => PenStyle.OverrideColor;
+        internal float CurrentThicknessMultiplier => PenStyle.ThicknessMultiplier;
+        internal DashStyle CurrentLineType => PenStyle.LineType;
+        internal void Redraw() { Controller.FeedbackChanged(); Canvas.Invalidate(); }
+        internal void Pen(Color? color, float width, DashStyle dash) { PenStyle.OverrideColor = color; PenStyle.ThicknessMultiplier = width; PenStyle.LineType = dash; Redraw(); }
+        internal void ApplyPen(DrawShape shape)
+        {
+            if (shape is TextShape text) { TextPen.CopyStyleTo(text); TextPen.CopyTextStyleTo(text); }
+            else { PenStyle.CopyStyleTo(shape); if (!shape.SupportsFill) { shape.FillColor = null; shape.HatchBackground = null; } if (!shape.SupportsCloud) shape.CloudSize = 0; }
+        }
+        internal void PenFrom(DrawShape shape) { if (shape is TextShape t) { t.CopyStyleTo(TextPen); t.CopyTextStyleTo(TextPen); } else shape.CopyStyleTo(PenStyle); Redraw(); }
+        internal void ResetPen() { new FrameShape().CopyStyleTo(PenStyle); TextPen = new TextShape(); Smoothing = SmoothingLevel.Medium; Redraw(); }
+        internal void EnterDrawingMode() { if (!Eligible) return; DrawingModeEnabled = true; Redraw(); }
+        internal void ExitDrawing() { Draft.Cancel(); DrawingModeEnabled = false; Controller.ResetCursor(); Redraw(); }
+        internal void SetTool(int mode) { if (!DrawingTool.Valid(mode) || mode == DrawMode) return; Controller.EndEditing(true); Draft.Cancel(); DrawMode = mode; Redraw(); }
+        internal void ResetTextKeys() => Controller.ResetKeys();
+        internal void EditText(TextShape text) => Controller.BeginText(this, text, false);
+        internal void CompleteDraft(DrawShape shape)
+        {
+            if (shape == null) return;
+            ApplyPen(shape);
+            if (!shape.HasPaint(BorderColor)) { Controller.Notice("Shape has no visible paint"); return; }
+            NativeAnnotations.Add(Canvas.Document, new[] { new NativeShapeObject(shape, Color.Black, 8) }, "Create annotation");
+        }
+    }
+}

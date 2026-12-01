@@ -25,7 +25,11 @@ namespace hopperdraw
                 }
                 added.Add(shape);
             }
-            document.UndoUtil.RecordEvent(record);
+            if (document.UndoUtil.RecordEvent(record) == Guid.Empty)
+            {
+                foreach (var rollback in added) document.RemoveObject(rollback,false);
+                return false;
+            }
             foreach (var obj in document.Objects) obj.Attributes.Selected = false;
             foreach (var shape in array) shape.Attributes.Selected = true;
             document.IsModified = true;
@@ -39,14 +43,14 @@ namespace hopperdraw
         private DrawShape _shape;
         private bool _onTop;
         internal NativeShapeUndoAction(NativeShapeObject obj) : base(obj.InstanceGuid)
-        { obj.Attributes.PerformLayout(); _shape = ShapeEditUndoAction.CloneForSnapshot(obj.Shape); _onTop = obj.OnTop; }
+        { obj.Attributes.PerformLayout(); _shape = ShapeSnapshot.Clone(obj.Shape); _onTop = obj.OnTop; }
         public override bool ExpiresSolution => false;
         protected override void Object_Undo(GH_Document document, IGH_DocumentObject obj) => Swap((NativeShapeObject)obj);
         protected override void Object_Redo(GH_Document document, IGH_DocumentObject obj) => Swap((NativeShapeObject)obj);
         internal void Swap(NativeShapeObject obj)
         {
             obj.Attributes.PerformLayout();
-            var current = ShapeEditUndoAction.CloneForSnapshot(obj.Shape); bool layer = obj.OnTop;
+            var current = ShapeSnapshot.Clone(obj.Shape); bool layer = obj.OnTop;
             obj.OnTop = _onTop; obj.ReplaceShape(_shape); _shape = current; _onTop = layer;
         }
     }

@@ -47,7 +47,7 @@ namespace hopperdraw
         {
             var clone = new LineShape(Start, End)
             {
-                Id = HopperDraw.GetNextId()
+                Id = NextId()
             };
             CopyStyleTo(clone);
             CopyArchiveStateTo(clone);

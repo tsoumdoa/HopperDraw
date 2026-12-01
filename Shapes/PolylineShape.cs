@@ -49,7 +49,7 @@ namespace hopperdraw
         {
             var clone = new PolylineShape(new List<Point3d>(Points), Closed)
             {
-                Id = HopperDraw.GetNextId()
+                Id = NextId()
             };
             CopyStyleTo(clone);
             CopyArchiveStateTo(clone);

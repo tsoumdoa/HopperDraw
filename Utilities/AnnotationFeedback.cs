@@ -9,13 +9,13 @@ namespace hopperdraw
     // The fading one-line hint above the style bar. Tool and pen state live in the bar itself.
     internal static class AnnotationFeedback
     {
-        internal static readonly string EditingHint = "Esc or click away finishes · Ctrl+B bold · Ctrl+I italic · Ctrl+" + StyleKeys.Digits + " color · Ctrl+, . size";
+        internal static readonly string EditingHint = "Esc or click away finishes Â· Ctrl+B bold Â· Ctrl+I italic Â· Ctrl+" + StyleKeys.Digits + " color Â· Ctrl+, . size";
         // The keyboard rows, top to bottom; the bar's tooltips and flyouts show every key.
-        private static readonly string TextRows = " · " + StyleKeys.Digits + " color · " + StyleKeys.Span(StyleKeys.Upper, StyleTarget.Sizes.Length) + " size · " +
+        private static readonly string TextRows = " Â· " + StyleKeys.Digits + " color Â· " + StyleKeys.Span(StyleKeys.Upper, StyleTarget.Sizes.Length) + " size Â· " +
             StyleKeys.Span(StyleKeys.Home, StyleTarget.ItalicKey + 1) + " style";
-        private static readonly string ShapeRows = " · " + StyleKeys.Digits + " color · " + StyleKeys.Span(StyleKeys.Upper, StyleTarget.Widths.Length) + " thickness · " +
+        private static readonly string ShapeRows = " Â· " + StyleKeys.Digits + " color Â· " + StyleKeys.Span(StyleKeys.Upper, StyleTarget.Widths.Length) + " thickness Â· " +
             StyleKeys.Span(StyleKeys.Home, AnnotationMenuBuilder.DashNames.Length) + " line type";
-        private static readonly string ToolRow = " · " + DrawingTool.All[0].Key + "–" + DrawingTool.All[DrawingTool.All.Length - 1].Key + " tool";
+        private static readonly string ToolRow = " Â· " + DrawingTool.All[0].Key + "â€“" + DrawingTool.All[DrawingTool.All.Length - 1].Key + " tool";
         internal static string ToolHint(int mode) => DrawingTool.Get(mode).Hint + (mode == 5 ? TextRows : ShapeRows) + ToolRow;
         // The hint repaints on every pointer move in drawing mode: fonts, brush and format are cached. UI-thread only.
         private static readonly Dictionary<int,Font> Fonts=new Dictionary<int,Font>();
@@ -36,7 +36,7 @@ namespace hopperdraw
             float s=Math.Max(1,dpi/96),margin=Math.Min(8*s,Math.Max(0,canvas.Width/4f)),height=Math.Min(20*s,Math.Max(0,canvas.Height));
             return new RectangleF(margin,Math.Max(0,canvas.Height-clearance-4*s-height),Math.Max(0,canvas.Width-2*margin),height);
         }
-        internal static void Hint(GH_Canvas canvas,HopperDraw owner,AnnotationHintClock clock,bool editing,float clearance)
+        internal static void Hint(GH_Canvas canvas,DrawingSession owner,AnnotationHintClock clock,bool editing,float clearance)
         {
             if(owner==null || canvas?.Graphics==null) return;
             float alpha=clock.Alpha;

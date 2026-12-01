@@ -53,7 +53,7 @@ namespace hopperdraw
         public override void Render(Graphics g, Pen pen, float thickness) => ShapeRenderer.Render(g, this, pen.Color, thickness);
         public override DrawShape Clone()
         {
-            var copy = new TextShape { Id = HopperDraw.GetNextId(), Text = Text, Anchor = Anchor, BoxWidth = BoxWidth };
+            var copy = new TextShape { Id = NextId(), Text = Text, Anchor = Anchor, BoxWidth = BoxWidth };
             CopyTextStyleTo(copy); CopyStyleTo(copy); CopyArchiveStateTo(copy); return copy;
         }
     }

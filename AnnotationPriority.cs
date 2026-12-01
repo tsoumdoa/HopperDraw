@@ -1,0 +1,35 @@
+using System;
+using Grasshopper;
+using Grasshopper.GUI.Canvas;
+using Grasshopper.Kernel;
+namespace hopperdraw
+{
+    public sealed class AnnotationPriority : GH_AssemblyPriority
+    {
+        private static bool _loaded;
+        public override GH_LoadingInstruction PriorityLoad()
+        {
+            if(_loaded) return GH_LoadingInstruction.Proceed;
+            _loaded=true;
+            Instances.CanvasCreated+=Created;
+            Instances.CanvasDestroyed+=Destroyed;
+            GH_Canvas.WidgetListCreated+=Widgets;
+            if(Instances.IsDocumentEditor) Created(Instances.ActiveCanvas);
+            return GH_LoadingInstruction.Proceed;
+        }
+        private static void Created(GH_Canvas canvas) => CanvasAnnotationController.Attach(canvas);
+        private static void Destroyed(GH_Canvas canvas) => CanvasAnnotationController.Detach(canvas);
+        private static void Widgets(object sender, GH_CanvasWidgetListEventArgs e)
+        {
+            // WidgetListCreated can occur inside the constructor: wait for its handle before adding controls.
+            if(!(sender is GH_Canvas canvas) || canvas.IsDisposed) return;
+            if(canvas.IsHandleCreated) canvas.BeginInvoke(new Action(()=>Created(canvas)));
+            else { canvas.HandleCreated-=Handle; canvas.HandleCreated+=Handle; }
+        }
+        private static void Handle(object sender,EventArgs e)
+        {
+            var canvas=(GH_Canvas)sender; canvas.HandleCreated-=Handle;
+            canvas.BeginInvoke(new Action(()=>Created(canvas)));
+        }
+    }
+}
