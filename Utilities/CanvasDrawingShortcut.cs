@@ -273,7 +273,7 @@ namespace hopperdraw
             RouteMouse(message.Msg, message.LParam, false);
             if (message.Msg == KillFocusMessage || message.Msg == 0x215 || message.Msg == 0x1f)
             {
-                _commandsDown.Clear();
+                if(message.Msg==KillFocusMessage) _commandsDown.Clear();
                 foreach (var registration in _owners.ToArray()) registration.Lost?.Invoke();
             }
             if (message.Msg == KeyDownMessage && RouteCommand((Keys)message.WParam.ToInt32(), (message.LParam.ToInt64() & (1L << 30)) != 0)) { OwnCommandCharacter((Keys)message.WParam.ToInt32(), message.LParam); message.Result = IntPtr.Zero; return; }

@@ -8,6 +8,8 @@ using hopperdraw;
 using Rhino.Geometry;
 internal static class GuardrailTests
 {
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr window,int message,IntPtr wParam,IntPtr lParam);
     internal static void Run()
     {
         Program.Test("per-canvas attach is idempotent; teardown releases interactions and registrations",()=>
@@ -23,6 +25,9 @@ internal static class GuardrailTests
                 canvas.ActiveInteraction=interaction; interaction.RespondToMouseDown(canvas,press); interaction.RespondToMouseUp(canvas,press);
                 canvas.ActiveInteraction=null;
                 Program.Check(controller.Session.Draft.Active,"draft unexpectedly lost");
+                // WinForms releases capture on normal mouse-up. The next vertex must survive it.
+                SendMessage(canvas.Handle,0x215,IntPtr.Zero,IntPtr.Zero);
+                Program.Check(controller.Session.Draft.Active,"normal capture release discarded multipoint draft");
                 controller.Dispose(); controller.Dispose();
                 Program.Check(canvas.ActiveInteraction==null && CanvasAnnotationController.Count==before,"session/interaction retained");
             }

@@ -529,7 +529,8 @@ namespace hopperdraw
         {
             _deferredKey.Cancel();
             if(_canvas.ActiveInteraction is AnnotationInteraction interaction) { interaction.Cancel(); _canvas.ActiveInteraction=null; }
-            Session.Draft.Cancel(); ResetCursor();
+            // Normal mouse-up releases WinForms capture between clicks; preserve an idle multipoint draft.
+            ResetCursor();
         }
         private bool Eligible(Point client)
         {
