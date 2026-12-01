@@ -142,7 +142,9 @@ internal static class Program
                         {
                             int tool=-1,calls=0; bool locked=false,dragging=false;
                             a.Command=key=>!dragging && ToolShortcut.Route(key,mode=> { calls++; if(mode>=0 && mode==tool) locked=!locked; else tool=mode; });
-                            Down(canvas,Keys.R); Down(canvas,Keys.R,true); Up(canvas,Keys.R); Application.DoEvents();
+                            Down(canvas,Keys.R); Application.DoEvents();
+                            SendMessage(canvas.Handle,0x215,IntPtr.Zero,IntPtr.Zero); // normal drawing mouse-up while R is still held
+                            Down(canvas,Keys.R,true); Up(canvas,Keys.R); Application.DoEvents();
                             Check(tool==2 && !locked && calls==1 && _forwarded==0 && _characters==0,"tool key repeated or leaked");
                             Tap(canvas,Keys.R); Check(locked && calls==2,"fresh second key did not lock");
                             foreach(var key in new[]{Keys.L,Keys.C,Keys.P,Keys.T,Keys.V}) Tap(canvas,key);

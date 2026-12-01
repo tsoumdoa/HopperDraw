@@ -19,6 +19,16 @@
 - Double-click text outlines; use Edit text for borderless Behind wires text; commit/cancel, blank placement, blank existing text deletion and undo.
 - Confirm old component annotations are unsupported. Confirm future payload placeholders survive save and cannot move. Repeat native operations on Mac; drawing is explicitly unavailable.
 
+## PR-C: tool strip and one-shot tools
+
+- Top strip is present on empty and populated documents. Click each icon; canvas focus must stay put. Hide/show it in View, restart GH, and check the preference plus DPI scaling and canvas resize.
+- V/R/L/C/P/T switch tools from Select. Hold a key: no lock change or repeated action. Press the current key again: lock toggles. Draw each tool unlocked and locked; only unlocked tools return to Select, with one new GH-selected object.
+- Line: first drag creates one segment; click-click-click then Enter creates an open polyline; endpoint click finishes; first-point click closes. Repeat double-click finish at zoom 25% and 200%; exactly one shape, no extra vertex/search, selection only after mouse-up.
+- A double-click on empty canvas in Select or with a one-point Line/Curve draft opens GH search. With a multi-point draft, it finishes and consumes both clicks. Escape cancels and selects, including while mouse is held.
+- Text click/drag opens the editor; Ctrl+Enter commits and returns to Select unless locked. Escape cancels; blank new text creates nothing. Copy/paste two texts and edit the copy: the original must remain visible and unchanged.
+- While editing text or a menu, plain letters remain native. During a GH file drag, C still toggles cluster insertion. After all tool/number commands, no stray letters or key-ups reach Rhino.
+- Verify number stroke/text colors, Shift-number fills and 0 resets on both pens and native selections. The positional style-key grid and duplicate bottom tool buttons are gone; all styles remain available in the bar/menus.
+
 ## Freehand diagnosis
 
 The spike routes frames and freehands to the same NativeShapeObject GUID
