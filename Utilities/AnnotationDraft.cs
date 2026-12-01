@@ -41,6 +41,8 @@ namespace hopperdraw
         private double _travel, _extent;
         private int _version, _ringVersion=-1; private Point3d _ringPoint; private float _ringScale; private bool _ringResult;
         internal bool Active => Points.Count > 0;
+        internal bool MultiPoint => !Held && Points.Count >= 2;
+        internal bool Provisional => !Held && Points.Count == 1;
         internal void Cancel() { Placement = null; Points.Clear(); _started = false; Held=false; _travel=0; _extent=0; _version++; }
         internal void Backspace() { if (Active && !Held) Points.RemoveAt(Points.Count-1); }
         internal bool NearStart(Point3d p, float scale) => Held ? FreehandWouldClose(p, scale)
@@ -67,11 +69,15 @@ namespace hopperdraw
                 Cancel(); Points.Add(p); _version++; Held=true; _gestureZoom=1/Math.Max(.00001,scale); _closeScale=scale; _smoothing=smoothing; return null;
             }
             _press = screen; _started = !Active;
-            if (clicks > 1) return mode == 1 || mode == 3 ? Finish(mode, false) : null;
-            if (Active && (mode == 1 || mode == 3) && NearStart(p, scale)) return Finish(mode, true);
+            if (clicks > 1) return mode == 0 || mode == 3 ? Finish(mode, false) : null;
+            if (Active && (mode == 0 || mode == 3))
+            {
+                if (NearStart(p,scale)) return Finish(mode,true);
+                if (Points.Count>=2 && p.DistanceTo(Points.Last())<=6*scale) return Finish(mode,false);
+            }
             if (Active && shift) p = mode == 2 ? Square(Points[0], p) : GeometryUtilities.SnapAngle(Points.Last(), p);
             if (Points.Count == 0 || Points.Last() != p) Points.Add(p);
-            if ((mode == 0 || mode == 2) && Points.Count == 2) return Finish(mode, false);
+            if (mode == 2 && Points.Count == 2) return Finish(mode, false);
             return null;
         }
         internal DrawShape Up(int mode, Point3d p, Point screen, bool shift, Size threshold, float? currentScale = null)
@@ -99,7 +105,7 @@ namespace hopperdraw
         internal DrawShape Finish(int mode, bool closed)
         {
             if (Held || mode==4 || mode==5 || Points.Count < 2) return null;
-            DrawShape shape = mode == 0 ? (DrawShape)new LineShape(Points[0], Points.Last()) :
+            DrawShape shape = mode == 0 ? (closed || Points.Count>2 ? (DrawShape)new PolylineShape(Points.ToList(),closed) : new LineShape(Points[0], Points.Last())) :
                 mode == 2 ? Frame(Points[0], Points.Last()) : mode == 1 ? (DrawShape)new PolylineShape(Points.ToList(), closed) : new CurveShape(Points.ToList(), closed);
             Cancel(); return shape;
         }
@@ -110,7 +116,7 @@ namespace hopperdraw
             if (mode==5) return Frame(Points[0],p);
             if (mode==4) return Points.Count<2 ? null : new CurveShape(Points);
             if (shift) p = mode == 2 ? Square(Points[0], p) : GeometryUtilities.SnapAngle(Points.Last(), p);
-            if (mode == 0) return new LineShape(Points[0], p);
+            if (mode == 0) return Points.Count==1 ? (DrawShape)new LineShape(Points[0],p) : new PolylineShape(Points.Concat(new[]{p}).ToList());
             if (mode == 2) return Frame(Points[0], p);
             var points = Points.Concat(new[] { p }).ToList();
             return mode == 1 ? (DrawShape)new PolylineShape(points) : new CurveShape(points);

@@ -15,8 +15,9 @@ namespace hopperdraw
         internal GH_Document OnPingDocument() => Canvas.Document;
         internal Color BorderColor => Color.Black;
         internal float LineThickness => 8;
-        internal bool DrawingModeEnabled { get; private set; }
-        internal int DrawMode { get; private set; }
+        internal bool HasTool => DrawMode >= 0;
+        internal bool Locked { get; private set; }
+        internal int DrawMode { get; private set; } = -1;
         internal float CanvasScale => 1 / Math.Max(.01f, Canvas.Viewport.Zoom);
         internal readonly DrawShape PenStyle = new FrameShape();
         internal TextShape TextPen = new TextShape();
@@ -33,17 +34,22 @@ namespace hopperdraw
         }
         internal void PenFrom(DrawShape shape) { if (shape is TextShape t) { t.CopyStyleTo(TextPen); t.CopyTextStyleTo(TextPen); } else shape.CopyStyleTo(PenStyle); Redraw(); }
         internal void ResetPen() { new FrameShape().CopyStyleTo(PenStyle); TextPen = new TextShape(); Smoothing = SmoothingLevel.Medium; Redraw(); }
-        internal void EnterDrawingMode() { if (!Eligible) return; DrawingModeEnabled = true; Redraw(); }
-        internal void ExitDrawing() { Draft.Cancel(); DrawingModeEnabled = false; Controller.ResetCursor(); Redraw(); }
-        internal void SetTool(int mode) { if (!DrawingTool.Valid(mode) || mode == DrawMode) return; Controller.EndEditing(true); Draft.Cancel(); DrawMode = mode; Redraw(); }
-        internal void ResetTextKeys() => Controller.ResetKeys();
+        internal void ExitDrawing() { Draft.Cancel(); DrawMode=-1; Controller.ResetCursor(); Redraw(); }
+        internal void SetTool(int mode)
+        {
+            if(!DrawingTool.Valid(mode)) return;
+            Controller.EndEditing(true); Draft.Cancel(); DrawMode=mode; Redraw();
+        }
+        internal void ToolKey(int mode) { if(mode>=0 && DrawMode==mode) ToggleLock(); else SetTool(mode); }
+        internal void ToggleLock() { Locked=!Locked; Redraw(); }
+        internal void Finished() { if(!Locked) ExitDrawing(); else Redraw(); }
         internal void EditText(TextShape text) => Controller.BeginText(this, text, false);
         internal void CompleteDraft(DrawShape shape)
         {
             if (shape == null) return;
             ApplyPen(shape);
             if (!shape.HasPaint(BorderColor)) { Controller.Notice("Shape has no visible paint"); return; }
-            NativeAnnotations.Add(Canvas.Document, new[] { new NativeShapeObject(shape, Color.Black, 8) }, "Create annotation");
+            if (NativeAnnotations.Add(Canvas.Document, new[] { new NativeShapeObject(shape, Color.Black, 8) }, "Create annotation")) Finished();
         }
     }
 }

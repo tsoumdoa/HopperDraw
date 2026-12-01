@@ -17,8 +17,6 @@ namespace hopperdraw
         internal static readonly double[] Opacities = { .1, .25, .5, .75, 1 };
         internal static readonly double[] Clouds = { 0, 24, 48, 96 };
         internal static readonly string[] CloudNames = { "Off", "Small", "Medium", "Large" };
-        // Positions on the A row after the line types.
-        internal static int CloudKey => AnnotationMenuBuilder.DashNames.Length;
 
         internal abstract Color Basis { get; }
         internal abstract DrawShape[] Shapes { get; }
@@ -103,21 +101,15 @@ namespace hopperdraw
             ApplyText("Change text color", t => t.TextColorOverride = color);
         }
 
-        // Only text: the key rows then mean glyph colour, size and style instead of stroke colour, thickness
-        // and line type (a text's box border is hidden by default and stays a matter for the bar).
+        // Number colors target glyphs when only text is selected.
         internal bool AllText { get { var shapes = Shapes; return shapes.Length > 0 && shapes.All(s => s is TextShape); } }
         internal static readonly HatchPattern[] Hatches = (HatchPattern[])Enum.GetValues(typeof(HatchPattern));
         internal static readonly TextStylePreset[] Presets = (TextStylePreset[])Enum.GetValues(typeof(TextStylePreset));
-        // Positions on the A row after the text styles.
-        internal static int BoldKey => Presets.Length;
-        internal static int ItalicKey => Presets.Length + 1;
         private static string Times(double value) => value.ToString("0.##", CultureInfo.InvariantCulture) + "x";
         private string Bold() { ToggleBold(); return Texts[0].Bold ? "Bold" : "Bold off"; }
         private string Italic() { ToggleItalic(); return Texts[0].Italic ? "Italic" : "Italic off"; }
 
-        // Runs a style shortcut: a position on a key row means whatever the bar shows at that position for this
-        // target. Returns a short description of the result for the hint line, or null when the key has
-        // nothing to act on here (a position past the end of its row, fill on an open line): it is then not ours.
+        // Returns a short palette/formatting result, or null when the target cannot apply it.
         internal string Run(StyleKey key)
         {
             if (Shapes.Length == 0) return null;
@@ -136,36 +128,6 @@ namespace hopperdraw
                     string name = i == 0 ? "default black" : AnnotationMenuBuilder.ColorNames[i - 1];
                     if (text) { TextColor(color); return "Text color: " + name; }
                     StrokeColor(color); return "Color: " + name;
-                case StyleKeyRow.Upper:
-                    if (key.Fill)
-                    {
-                        // Opacity of a fill that is not there would change nothing visible.
-                        if (i >= Opacities.Length || !fills.Any(f => f.FillColor.HasValue)) return null;
-                        FillOpacity(Opacities[i]); return "Fill opacity " + (Opacities[i] * 100).ToString("0", CultureInfo.InvariantCulture) + "%";
-                    }
-                    if (text)
-                    {
-                        if (i >= Sizes.Length) return null;
-                        Size(Sizes[i]); return "Text size " + Times(Sizes[i]);
-                    }
-                    if (i >= Widths.Length) return null;
-                    StrokeWidth(Widths[i]); return "Thickness " + Times(Widths[i]);
-                case StyleKeyRow.Home:
-                    if (key.Fill)
-                    {
-                        if (i >= Hatches.Length || fills.Length == 0) return null;
-                        Hatch(Hatches[i]); return "Hatch: " + (Hatches[i] == HatchPattern.None ? "solid" : Hatches[i].ToString());
-                    }
-                    if (text)
-                    {
-                        if (i < Presets.Length) { Preset(Presets[i]); return "Text style: " + Presets[i]; }
-                        return i == BoldKey ? Bold() : i == ItalicKey ? Italic() : null;
-                    }
-                    if (i < AnnotationMenuBuilder.DashNames.Length)
-                    { StrokeDash((DashStyle)i); return "Line type: " + AnnotationMenuBuilder.DashNames[i]; }
-                    int c = i - CloudKey;
-                    if (c >= Clouds.Length || CloudShapes.Length == 0) return null;
-                    Cloud(Clouds[c]); return c == 0 ? "Cloud off" : "Cloud: " + CloudNames[c];
                 case StyleKeyRow.Bold: return Texts.Length == 0 ? null : Bold();
                 case StyleKeyRow.Italic: return Texts.Length == 0 ? null : Italic();
                 case StyleKeyRow.Smaller:
@@ -183,8 +145,7 @@ namespace hopperdraw
         private readonly DrawingSession _owner;
         internal PenTarget(DrawingSession owner) { _owner = owner; }
         private bool Text => _owner.DrawMode == 5;
-        // The geometric pen keeps colour/width/dash in component fields (they follow the inputs until
-        // overridden); a frame sample reads the effective pen, fill included.
+        // A frame sample reads the geometric pen, including fill and cloud settings.
         private DrawShape Sample() { var sample = new FrameShape(); _owner.ApplyPen(sample); return sample; }
         internal override Color Basis => _owner.BorderColor;
         internal override DrawShape[] Shapes => new[] { Text ? _owner.TextPen : Sample() };
@@ -199,7 +160,7 @@ namespace hopperdraw
             int? color = pen.OverrideColor?.ToArgb(); float width = pen.ThicknessMultiplier; var dash = pen.LineType;
             change(pen);
             pen.CopyStyleTo(_owner.PenStyle);
-            // Only a real stroke change overrides the component's line type input.
+            // Update the session stroke fields only when their values actually change.
             if (color != pen.OverrideColor?.ToArgb() || width != pen.ThicknessMultiplier || dash != pen.LineType)
                 _owner.Pen(pen.OverrideColor, pen.ThicknessMultiplier, pen.LineType);
             else _owner.Redraw();

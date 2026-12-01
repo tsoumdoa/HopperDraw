@@ -252,6 +252,21 @@ internal static class NativeShapeTests
                     document.UndoServer.PerformUndo(); Program.Check(!document.Objects.Contains(native),"add undo failed");
                     document.UndoServer.PerformRedo();
                 }
+                owner.SetTool(0);
+                int count=document.Objects.Count;
+                void Click(int x,int y,int clicks=1)
+                {
+                    var mouse=new GH_CanvasMouseEvent(canvas.Viewport,new System.Windows.Forms.MouseEventArgs(System.Windows.Forms.MouseButtons.Left,clicks,x,y,0));
+                    var interaction=new AnnotationInteraction(owner.Controller,canvas,mouse);
+                    canvas.ActiveInteraction=interaction; interaction.RespondToMouseDown(canvas,mouse);
+                    if(clicks>1) interaction.RespondToMouseDoubleClick(canvas,mouse);
+                    Program.Check(document.Objects.Count==count && owner.DrawMode==0,"creation/Select happened before mouse-up");
+                    interaction.RespondToMouseUp(canvas,mouse); canvas.ActiveInteraction=null;
+                }
+                Click(10,10); Click(110,10); Click(110,110); Click(110,110,2);
+                Program.Check(document.Objects.Count==count+1 && owner.DrawMode==-1,"finishing up did not add/select once");
+                var finished=document.Objects.OfType<NativeShapeObject>().Last();
+                Program.Check(finished.Attributes.Selected && finished.Shape is PolylineShape poly && poly.Points.Count==3,"double-click selection or vertex count failed");
                 }
             }
         });
@@ -307,6 +322,7 @@ internal static class NativeShapeTests
                 var obj=Native(model); var attr=Attr(obj); var bounds=attr.Bounds;
                 Console.WriteLine("TRACE native type="+obj.GetType().Name+" typeGuid="+obj.ComponentGuid+" instance="+obj.InstanceGuid);
                 var box=RectangleF.Inflate(bounds,20,20);
+                Program.Check(!attr.IsPickRegion(model.LayoutBounds,GH_PickBox.Window),"window ignored the expanded stroke width");
                 foreach(bool selected in new[] { attr.IsPickRegion(model.GetPoints()[0]),attr.IsPickRegion(box,GH_PickBox.Window),
                     attr.IsPickRegion(new RectangleF(80,70,30,60),GH_PickBox.Crossing) })
                 {

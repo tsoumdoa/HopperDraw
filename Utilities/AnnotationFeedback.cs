@@ -9,14 +9,8 @@ namespace hopperdraw
     // The fading one-line hint above the style bar. Tool and pen state live in the bar itself.
     internal static class AnnotationFeedback
     {
-        internal static readonly string EditingHint = "Esc or click away finishes · Ctrl+B bold · Ctrl+I italic · Ctrl+" + StyleKeys.Digits + " color · Ctrl+, . size";
-        // The keyboard rows, top to bottom; the bar's tooltips and flyouts show every key.
-        private static readonly string TextRows = " · " + StyleKeys.Digits + " color · " + StyleKeys.Span(StyleKeys.Upper, StyleTarget.Sizes.Length) + " size · " +
-            StyleKeys.Span(StyleKeys.Home, StyleTarget.ItalicKey + 1) + " style";
-        private static readonly string ShapeRows = " · " + StyleKeys.Digits + " color · " + StyleKeys.Span(StyleKeys.Upper, StyleTarget.Widths.Length) + " thickness · " +
-            StyleKeys.Span(StyleKeys.Home, AnnotationMenuBuilder.DashNames.Length) + " line type";
-        private static readonly string ToolRow = " · " + DrawingTool.All[0].Key + "–" + DrawingTool.All[DrawingTool.All.Length - 1].Key + " tool";
-        internal static string ToolHint(int mode) => DrawingTool.Get(mode).Hint + (mode == 5 ? TextRows : ShapeRows) + ToolRow;
+        internal static readonly string EditingHint = "Ctrl+Enter commits · Esc cancels · Ctrl+B / I formats";
+        internal static string ToolHint(int mode) => DrawingTool.Get(mode).Hint;
         // The hint repaints on every pointer move in drawing mode: fonts, brush and format are cached. UI-thread only.
         private static readonly Dictionary<int,Font> Fonts=new Dictionary<int,Font>();
         private static readonly SolidBrush HintInk=new SolidBrush(Color.Gray);

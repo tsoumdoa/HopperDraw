@@ -291,7 +291,7 @@ namespace hopperdraw
             foreach (SmoothingLevel value in Enum.GetValues(typeof(SmoothingLevel)))
                 Item(smoothing.DropDownItems, value.ToString(), () => { owner.Smoothing = value; owner.Redraw(); }, true, owner.Smoothing == value);
             Item(items, "Reset pen", owner.ResetPen);
-            Item(items, "Exit drawing mode", owner.ExitDrawing, owner.DrawingModeEnabled);
+            Item(items, "Select (V)", owner.ExitDrawing);
             AnnotationMenuKeys.Apply(items);
         }
     }

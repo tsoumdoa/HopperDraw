@@ -13,9 +13,6 @@ namespace hopperdraw
     internal sealed class StyleBarState
     {
         internal StyleTarget Target;
-        internal int Tool = -1;      // current drawing tool; -1 hides the tool group (not drawing)
-        internal bool ToolsLocked;   // the M input is wired: tools are shown but cannot be switched here
-        internal Action<int> SetTool;
         internal bool Typing;        // a text is being typed: plain keys are text, only the Ctrl chords remain
     }
 
@@ -98,7 +95,7 @@ namespace hopperdraw
         internal string Tip, Text;
         // Key: the shortcut of a clickable cell (added to its tooltip). Legend: its key cap, shown in a strip
         // under the cell. Hint: grey text at the right edge (the modifier of a heading's section, a row's key).
-        internal string Key, Legend, Hint;
+        internal string Key, Hint;
         internal bool Checked, Keep, Left;
         internal FontStyle Style;
         internal float TextSize = 12;
@@ -109,7 +106,7 @@ namespace hopperdraw
     // Flow layout in logical (96 dpi) units: cells wrap inside a fixed inner width, headings start a row.
     internal sealed class FlyoutLayout
     {
-        internal const float Pad = 8, Gap = 4, Legend = 11;
+        internal const float Pad = 8, Gap = 4;
         internal readonly List<FlyoutCell> Cells = new List<FlyoutCell>();
         internal readonly float Scale, Inner;
         private float _x = Pad, _y = Pad, _row;
@@ -202,7 +199,6 @@ namespace hopperdraw
                     }
                     // The content sits above the key cap.
                     var body = cell.Bounds;
-                    if (cell.Legend != null) body.Height -= FlyoutLayout.Legend * s;
                     cell.Draw?.Invoke(g, body);
                     if (cell.Text != null)
                     {
@@ -210,8 +206,6 @@ namespace hopperdraw
                         if (cell.Left && cell.Click != null) { box.X += 8 * s; box.Width -= 8 * s; }
                         g.DrawString(cell.Text, UiFont(cell.Style, cell.TextSize), cell.Click == null ? muted : ink, box, cell.Left ? left : centre);
                     }
-                    if (cell.Legend != null)
-                        g.DrawString(cell.Legend, UiFont(FontStyle.Regular, 9), keys, new RectangleF(body.Left, body.Bottom - 3 * s, body.Width, FlyoutLayout.Legend * s), centre);
                     if (cell.Hint != null)
                         g.DrawString(cell.Hint, UiFont(FontStyle.Regular, 10), keys, cell.Click == null ? cell.Bounds : new RectangleF(body.Left, body.Top, body.Width - 8 * s, body.Height), right);
                     if (cell.Checked) using (var path = Rounded(RectangleF.Inflate(cell.Bounds, -.75f * s, -.75f * s), 5 * s)) g.DrawPath(ring, path);
@@ -225,11 +219,10 @@ namespace hopperdraw
     // an open text edit or cancels a draft.
     internal sealed class StyleBar : StyleSurface, IMessageFilter
     {
-        internal enum Part { Tool, Preset, Smaller, Size, Larger, Bold, Italic, TextColor, Stroke, Fill, Divider }
-        private static readonly Keys[] Upper = StyleKeys.Upper, Home = StyleKeys.Home;
+        internal enum Part { Preset, Smaller, Size, Larger, Bold, Italic, TextColor, Stroke, Fill, Divider }
         internal sealed class Item
         {
-            internal Part Part; internal int Tool = -1; internal RectangleF Bounds; internal string Tip; internal bool Enabled = true;
+            internal Part Part; internal RectangleF Bounds; internal string Tip; internal bool Enabled = true;
         }
         private const float Pad = 4, Button = 28, Gap = 2, Inset = 12;
         private static readonly FrameShape Sample = new FrameShape();
@@ -246,7 +239,7 @@ namespace hopperdraw
         // Raised around the modal custom-colour dialog so the host can keep an open text edit alive.
         internal Action<bool> Modal;
         // Every mouse-down on the bar or flyout interrupts a pending keyboard gesture, even on empty space.
-        internal Action PointerPressed;
+        internal Action PointerPressed { get; set; }
         // Returns the chosen custom colour, or null when cancelled. Replaceable for tests.
         internal Func<Color, Color?> PickColor;
 
@@ -277,43 +270,34 @@ namespace hopperdraw
         private void Arrange()
         {
             float s = S; var target = State.Target;
-            // rows: the key rows mean text size and style here. Typing leaves only the Ctrl chords.
-            bool tools = State.Tool >= 0, text = target.Texts.Length > 0, typing = State.Typing, allText = target.AllText, rows = allText && !typing;
+            // Typing retains the familiar formatting chords; canvas colors use numbers.
+            bool text = target.Texts.Length > 0, typing = State.Typing, allText = target.AllText;
             float available = Parent.ClientSize.Width / s - 2 * Inset, x = Pad;
-            void Add(Part part, float span, string tip, int index = -1, bool enabled = true)
+            void Add(Part part, float span, string tip, bool enabled = true)
             {
-                _items.Add(new Item { Part = part, Tool = index, Tip = tip, Enabled = enabled, Bounds = new RectangleF(x * s, Pad * s, span * s, Button * s) });
+                _items.Add(new Item { Part = part, Tip = tip, Enabled = enabled, Bounds = new RectangleF(x * s, Pad * s, span * s, Button * s) });
                 x += span + Gap;
             }
             void Divide() { x += 3; Add(Part.Divider, 1, null); x += 3; }
-            // A narrow canvas drops the tool group first (the keys still switch tools), then the preset list.
+            // A narrow canvas drops the preset list. Tools live in the top strip.
             for (int attempt = 0; ; attempt++)
             {
                 _items.Clear(); x = Pad;
-                if (tools && attempt < 1)
-                {
-                    foreach (var tool in DrawingTool.All)
-                        Add(Part.Tool, Button, State.ToolsLocked ? "Disconnect the M input to switch tools" : tool.Name + " (" + tool.Key + ")", tool.Index, !State.ToolsLocked);
-                    Divide();
-                }
                 if (text)
                 {
-                    if (attempt < 2) Add(Part.Preset, 82, "Text style" + (rows ? " (" + StyleKeys.Caps(Home, StyleTarget.Presets.Length) + ")" : ""));
+                    if (attempt < 2) Add(Part.Preset, 82, "Text style");
                     Add(Part.Smaller, 24, "Smaller text" + (typing ? " (Ctrl+,)" : ""));
-                    Add(Part.Size, 36, "Text size" + (rows ? " (" + StyleKeys.Caps(Upper, StyleTarget.Sizes.Length) + ")" : ""));
+                    Add(Part.Size, 36, "Text size");
                     Add(Part.Larger, 24, "Larger text" + (typing ? " (Ctrl+.)" : ""));
-                    Add(Part.Bold, Button, "Bold" + (typing ? " (Ctrl+B)" : rows ? " (" + StyleKeys.Cap(Home[StyleTarget.BoldKey]) + ")" : ""));
-                    Add(Part.Italic, Button, "Italic" + (typing ? " (Ctrl+I)" : rows ? " (" + StyleKeys.Cap(Home[StyleTarget.ItalicKey]) + ")" : ""));
-                    Add(Part.TextColor, Button, "Text color" + (allText ? " (" + Keyed(StyleKeys.Digits) + " · " + Keyed("0") + " component color)" : ""));
+                    Add(Part.Bold, Button, "Bold" + (typing ? " (Ctrl+B)" : ""));
+                    Add(Part.Italic, Button, "Italic" + (typing ? " (Ctrl+I)" : ""));
+                    Add(Part.TextColor, Button, "Text color" + (allText ? " (" + Keyed(StyleKeys.Digits) + " · " + Keyed("0") + " default black)" : ""));
                     Divide();
                 }
-                // The key rows belong to the text when only text is targeted, otherwise to the stroke.
-                Add(Part.Stroke, 40, allText ? "Box border" : "Stroke: color " + StyleKeys.Digits +
-                    " · thickness " + StyleKeys.Span(Upper, StyleTarget.Widths.Length) + " · line type " + StyleKeys.Span(Home, AnnotationMenuBuilder.DashNames.Length) +
-                    (target.CloudShapes.Length > 0 ? " · cloud " + StyleKeys.Cap(Home[StyleTarget.CloudKey]) + "–" + StyleKeys.Cap(Home[StyleTarget.CloudKey + StyleTarget.Clouds.Length - 1]) : ""));
+                // Number colors apply to glyphs when only text is targeted.
+                Add(Part.Stroke, 40, allText ? "Box border" : "Stroke color " + StyleKeys.Digits + " / 0");
                 bool fill = target.FillShapes.Length > 0;
-                Add(Part.Fill, Button, !fill ? "Fill applies to closed shapes and text boxes" : "Fill: color " + Keyed(StyleKeys.Digits, true) +
-                    (typing ? "" : " · opacity " + Keyed(StyleKeys.Span(Upper, StyleTarget.Opacities.Length), true) + " · hatch " + Keyed(StyleKeys.Span(Home, StyleTarget.Hatches.Length), true)), -1, fill);
+                Add(Part.Fill, Button, !fill ? "Fill applies to closed shapes and text boxes" : "Fill color " + Keyed(StyleKeys.Digits, true) + " / " + Keyed("0",true), fill);
                 if (x - Gap + Pad <= available || attempt >= 2) break;
             }
             var host = Parent.ClientSize;
@@ -326,15 +310,7 @@ namespace hopperdraw
         private string Keyed(string keys, bool fill = false) => StyleKeys.Label(keys, State != null && State.Typing, fill);
         // The modifier of a whole section, for its heading.
         private string Held(bool fill) => State.Typing ? (fill ? "Ctrl + Shift +" : "Ctrl +") : fill ? "Shift +" : null;
-        // A cell reached by its position on a key row: the key cap goes under it.
-        private FlyoutCell RowCell(FlyoutLayout layout, float width, float height, Keys[] row, int index, bool keyed, bool fill = false)
-        {
-            keyed &= index < row.Length;
-            var cell = layout.Add(width, height + (keyed ? FlyoutLayout.Legend : 0));
-            if (keyed) { cell.Legend = StyleKeys.Cap(row[index]); cell.Key = Keyed(cell.Legend, fill); }
-            return cell;
-        }
-        private static bool Same(Item a, Item b) => a != null && b != null && a.Part == b.Part && a.Tool == b.Tool;
+        private static bool Same(Item a, Item b) => a != null && b != null && a.Part == b.Part;
         private Item At(Point p) => _items.FirstOrDefault(i => i.Part != Part.Divider && i.Bounds.Contains(p));
         protected override void OnMouseMove(MouseEventArgs e)
         {
@@ -361,7 +337,6 @@ namespace hopperdraw
             var target = State.Target;
             switch (item.Part)
             {
-                case Part.Tool: CloseFlyout(); State.SetTool?.Invoke(item.Tool); break;
                 case Part.Smaller: target.StepSize(-1); break;
                 case Part.Larger: target.StepSize(1); break;
                 case Part.Bold: target.ToggleBold(); break;
@@ -429,7 +404,7 @@ namespace hopperdraw
             finally { _modal = false; Modal?.Invoke(false); }
         }
 
-        // One colour section: the six swatches of the number keys, then the cell of the 0 key (the component
+        // One colour section: the six swatches of the number keys, then the cell of the 0 key (the default
         // colour, or no fill), then on the next row what has no key: None for a stroke, the inks for a fill
         // (a hatch is drawn in the fill colour and wants a strong one), recent colours and Custom.
         // keyed: the number keys pick these swatches here. selected: the uniform current colour may be ticked
@@ -456,7 +431,7 @@ namespace hopperdraw
             if (fill) Cell("None", noneChecked, none, (g, r) => { NoneSwatch(g, r, s); if (keyed) Badge(g, r, Color.White, "0"); }, Keyed("0", true));
             else
             {
-                Cell("Component color", selected && !current.HasValue, () => choose(null), (g, r) => AutoSwatch(g, r, basis, s, keyed ? "0" : "A"), Keyed("0"));
+                Cell("Default black", selected && !current.HasValue, () => choose(null), (g, r) => AutoSwatch(g, r, basis, s, keyed ? "0" : "A"), Keyed("0"));
                 if (none != null) Cell("None", noneChecked, none, (g, r) => NoneSwatch(g, r, s));
             }
             if (fill) for (int i = 0; i < AnnotationMenuBuilder.Colors.Length; i++) Plain(AnnotationMenuBuilder.Colors[i], AnnotationMenuBuilder.ColorNames[i]);
@@ -471,7 +446,7 @@ namespace hopperdraw
             bool live = StyleTarget.Uniform(shapes, x => x.StrokeVisible, out bool visible) && visible;
             bool hidden = StyleTarget.Uniform(shapes, x => x.StrokeVisible, out visible) && !visible;
             bool sameColor = StyleTarget.Uniform(shapes, x => x.OverrideColor?.ToArgb(), out int? color);
-            // Only text: the key rows are the text's (colour, size, style), not its box border's.
+            // Number colors address glyphs when only text is selected.
             bool keyed = !target.AllText && !State.Typing;
             layout.Heading("Color");
             ColorCells(layout, target, true, false, keyed, target.StrokeNone, hidden, live && sameColor, color, target.StrokeColor);
@@ -479,7 +454,7 @@ namespace hopperdraw
             bool sameWidth = StyleTarget.Uniform(shapes, x => x.ThicknessMultiplier, out float width);
             for (int i = 0; i < StyleTarget.Widths.Length; i++)
             {
-                float v = StyleTarget.Widths[i]; var cell = RowCell(layout, layout.Share(5), 24, Upper, i, keyed);
+                float v = StyleTarget.Widths[i]; var cell = layout.Add(layout.Share(5), 24);
                 cell.Tip = v.ToString("0.#", CultureInfo.InvariantCulture) + "x"; cell.Checked = live && sameWidth && width == v; cell.Keep = true;
                 cell.Click = () => target.StrokeWidth(v);
                 cell.Draw = (g, r) => LineSample(g, r, Ink, SampleWidth(v) * s, DashStyle.Solid, s);
@@ -488,7 +463,7 @@ namespace hopperdraw
             bool sameDash = StyleTarget.Uniform(shapes, x => x.LineType, out DashStyle dash);
             for (int i = 0; i < AnnotationMenuBuilder.DashNames.Length; i++)
             {
-                var v = (DashStyle)i; var cell = RowCell(layout, layout.Share(5), 24, Home, i, keyed);
+                var v = (DashStyle)i; var cell = layout.Add(layout.Share(5), 24);
                 cell.Tip = AnnotationMenuBuilder.DashNames[i]; cell.Checked = live && sameDash && dash == v; cell.Keep = true;
                 cell.Click = () => target.StrokeDash(v);
                 cell.Draw = (g, r) => LineSample(g, r, Ink, 2 * s, v, s);
@@ -499,7 +474,7 @@ namespace hopperdraw
             for (int i = 0; i < StyleTarget.Clouds.Length; i++)
             {
                 int index = i; double v = StyleTarget.Clouds[i];
-                var cell = RowCell(layout, layout.Share(4), 36, Home, StyleTarget.CloudKey + i, keyed && clouds.Length > 0);
+                var cell = layout.Add(layout.Share(4), 36);
                 string label = new[] { "Off", "S", "M", "L" }[i];
                 cell.Tip = clouds.Length == 0 ? "Cloud applies to closed shapes and text boxes" : "Cloud: " + StyleTarget.CloudNames[i];
                 cell.Checked = sameCloud && cloud == v; cell.Keep = true;
@@ -519,23 +494,23 @@ namespace hopperdraw
         }
         private void BuildFill(FlyoutLayout layout, StyleTarget target)
         {
-            var shapes = target.FillShapes; float s = S; bool rows = !State.Typing;
+            var shapes = target.FillShapes; float s = S;
             bool sameColor = StyleTarget.Uniform(shapes, x => x.FillColor?.ToArgb(), out int? color);
             layout.Heading("Color", Held(true));
             ColorCells(layout, target, true, true, true, () => target.FillColor(null), sameColor && !color.HasValue, sameColor, color, c => target.FillColor(c));
-            layout.Heading("Opacity", rows ? Held(true) : null);
+            layout.Heading("Opacity");
             bool sameOpacity = StyleTarget.Uniform(shapes, x => x.FillOpacity, out double opacity);
             for (int i = 0; i < StyleTarget.Opacities.Length; i++)
             {
-                double v = StyleTarget.Opacities[i]; var cell = RowCell(layout, layout.Share(5), 22, Upper, i, rows, true);
+                double v = StyleTarget.Opacities[i]; var cell = layout.Add(layout.Share(5), 22);
                 cell.Text = (v * 100).ToString("0", CultureInfo.InvariantCulture) + "%"; cell.TextSize = 11;
                 cell.Checked = sameOpacity && opacity == v; cell.Keep = true; cell.Click = () => target.FillOpacity(v);
             }
-            layout.Heading("Hatch", rows ? Held(true) : null);
+            layout.Heading("Hatch");
             bool sameHatch = StyleTarget.Uniform(shapes, x => x.Hatch, out HatchPattern hatch);
             for (int i = 0; i < StyleTarget.Hatches.Length; i++)
             {
-                var v = StyleTarget.Hatches[i]; var cell = RowCell(layout, layout.Share(4), 26, Home, i, rows, true);
+                var v = StyleTarget.Hatches[i]; var cell = layout.Add(layout.Share(4), 26);
                 cell.Tip = v == HatchPattern.None ? "Solid" : v.ToString(); cell.Checked = sameHatch && hatch == v; cell.Keep = true;
                 cell.Click = () => target.Hatch(v);
                 cell.Draw = (g, r) => HatchSample(g, r, v, s);
@@ -552,7 +527,6 @@ namespace hopperdraw
         private void BuildPresets(FlyoutLayout layout, StyleTarget target)
         {
             bool same = StyleTarget.Uniform(target.Texts, t => t.StylePreset, out TextStylePreset preset);
-            bool keyed = target.AllText && !State.Typing;
             for (int i = 0; i < StyleTarget.Presets.Length; i++)
             {
                 var v = StyleTarget.Presets[i]; var cell = layout.Add(layout.Inner, 30);
@@ -560,17 +534,15 @@ namespace hopperdraw
                 cell.Style = v == TextStylePreset.Title ? FontStyle.Bold : FontStyle.Regular;
                 cell.TextSize = v == TextStylePreset.Title ? 16 : v == TextStylePreset.Subtitle ? 14 : 12;
                 cell.Click = () => target.Preset(v);
-                if (keyed && i < Home.Length) cell.Hint = cell.Key = StyleKeys.Cap(Home[i]);
             }
         }
         private void BuildSizes(FlyoutLayout layout, StyleTarget target)
         {
             bool same = StyleTarget.Uniform(target.Texts, t => t.SizeMultiplier, out double size);
-            bool keyed = target.AllText && !State.Typing;
             layout.Heading("Text size");
             for (int i = 0; i < StyleTarget.Sizes.Length; i++)
             {
-                double v = StyleTarget.Sizes[i]; var cell = RowCell(layout, layout.Share(StyleTarget.Sizes.Length), 24, Upper, i, keyed);
+                double v = StyleTarget.Sizes[i]; var cell = layout.Add(layout.Share(StyleTarget.Sizes.Length), 24);
                 cell.Text = v.ToString("0.##", CultureInfo.InvariantCulture); cell.Tip = cell.Text + "x"; cell.TextSize = 10;
                 cell.Checked = same && size == v; cell.Keep = true; cell.Click = () => target.Size(v);
             }
@@ -604,7 +576,7 @@ namespace hopperdraw
                 g.DrawPath(edge, path);
             }
         }
-        // letter: "A" (automatic), or the digit that picks the component colour where the digits apply.
+        // letter: "A" (automatic), or the digit that picks the default black where the digits apply.
         private void AutoSwatch(Graphics g, RectangleF r, Color color, float s, string letter)
         {
             Swatch(g, r, color, s);
@@ -657,8 +629,7 @@ namespace hopperdraw
                 using (var line = new Pen(Color.FromArgb(40, 0, 0, 0))) g.DrawLine(line, b.Left, b.Top + 5 * s, b.Left, b.Bottom - 5 * s);
                 return;
             }
-            bool on = item.Part == Part.Tool ? item.Tool == State.Tool
-                : item.Part == Part.Bold ? StyleTarget.Uniform(texts, t => t.Bold, out bool bold) && bold
+            bool on = item.Part == Part.Bold ? StyleTarget.Uniform(texts, t => t.Bold, out bool bold) && bold
                 : item.Part == Part.Italic ? StyleTarget.Uniform(texts, t => t.Italic, out bool italic) && italic
                 : _open == item.Part;
             bool pressed = Same(item, _pressed), hot = item.Enabled && (pressed || Same(item, _hover));
@@ -672,9 +643,6 @@ namespace hopperdraw
             using (var centre = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
                 switch (item.Part)
                 {
-                    case Part.Tool:
-                        ToolGlyph.Draw(g, item.Tool, Centered(b, 16 * s, 16 * s), ink, 1.5f * s);
-                        break;
                     case Part.Preset:
                         string name = StyleTarget.Uniform(texts, t => t.StylePreset, out TextStylePreset preset) ? preset.ToString() : "Mixed";
                         using (var left = new StringFormat { LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter })

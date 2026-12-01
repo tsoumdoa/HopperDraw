@@ -6,6 +6,7 @@ using Grasshopper.GUI;
 using Grasshopper.GUI.Canvas;
 using hopperdraw;
 using Rhino.Geometry;
+using Point=System.Drawing.Point;
 internal static class GuardrailTests
 {
     [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -21,7 +22,7 @@ internal static class GuardrailTests
                 var controller=CanvasAnnotationController.Attach(canvas);
                 Program.Check(ReferenceEquals(controller,CanvasAnnotationController.Attach(canvas)),"duplicate session");
                 Program.Check(hooks.Contains(canvas), "canvas input hook not registered");
-                controller.Session.SetTool(1);
+                controller.Session.SetTool(0);
                 var press=new GH_CanvasMouseEvent(canvas.Viewport,new MouseEventArgs(MouseButtons.Left,1,10,10,0));
                 var interaction=new AnnotationInteraction(controller,canvas,press);
                 canvas.ActiveInteraction=interaction; interaction.RespondToMouseDown(canvas,press); interaction.RespondToMouseUp(canvas,press);
@@ -35,6 +36,57 @@ internal static class GuardrailTests
                 controller.Dispose(); controller.Dispose();
                 Program.Check(!hooks.Contains(canvas), "canvas input hook retained");
                 Program.Check(canvas.ActiveInteraction==null && CanvasAnnotationController.Count==before,"session/interaction retained");
+            }
+        });
+        Program.Test("Line gesture covers drag, multipoint, endpoint, closure, double-click and provisional search",()=>
+        {
+            var draft=new AnnotationDraft(); var threshold=new Size(6,6);
+            Point3d P(double x,double y=0)=>new Point3d(x,y,0);
+            void Down(double x,double y=0,int clicks=1,float scale=1) => draft.Down(0,P(x,y),new Point((int)x,(int)y),clicks,false,scale);
+            Down(0); var segment=draft.Up(0,P(100),new Point(100,0),false,threshold);
+            Program.Check(segment is LineShape && !draft.Active,"first drag did not produce one segment");
+            Down(0); draft.Up(0,P(1),new Point(1,0),false,threshold);
+            Program.Check(draft.Provisional && !draft.MultiPoint,"first click did not arm");
+            Down(100); draft.Up(0,P(100),new Point(100,0),false,threshold); Down(100,100);
+            var open=draft.Finish(0,false) as PolylineShape;
+            Program.Check(open!=null && open.Points.Count==3 && !open.Closed,"multipoint Enter finish failed");
+            Down(0); Down(100); var endpoint=draft.Down(0,P(102),new Point(102,0),1,false,1);
+            Program.Check(endpoint is LineShape && !draft.Active,"endpoint click not finished");
+            Down(0); Down(100); Down(100,100);
+            var closed=draft.Down(0,P(2,2),new Point(2,2),1,false,1) as PolylineShape;
+            Program.Check(closed?.Closed==true && closed.Points.Count==3,"first-point closure failed");
+            Down(0); Down(100); Down(100,100);
+            var doubled=draft.Down(0,P(100,100),new Point(100,100),2,false,1) as PolylineShape;
+            Program.Check(doubled?.Points.Count==3 && !doubled.Closed && !draft.Active,"double-click duplicated a vertex");
+            using(var canvas=new GH_Canvas())
+            {
+                var controller=CanvasAnnotationController.Attach(canvas); controller.Session.SetTool(0);
+                // Eligible tool ownership needs a document in Rhino; draft predicate itself is host-independent.
+                Program.Check(!controller.Session.Draft.MultiPoint,"empty draft became multipoint");
+                controller.Session.Draft.Down(0,P(0),Point.Empty,1,false,1);
+                Program.Check(controller.Session.Draft.Provisional,"one-point draft unavailable to search");
+                controller.Dispose();
+            }
+            draft.Cancel(); Down(0,0,1,.25f); Down(100,0,1,.25f); Down(100,100,1,.25f);
+            Program.Check(draft.Down(0,P(2,1),new Point(8,4),1,false,.25f) is PolylineShape p && p.Closed,"closure did not scale in screen pixels");
+        });
+        Program.Test("tool state is one-shot, lock needs a fresh press; only palette keys style the canvas",()=>
+        {
+            using(var canvas=new GH_Canvas())
+            {
+                var controller=CanvasAnnotationController.Attach(canvas); var session=controller.Session;
+                Program.Check(session.DrawMode==-1,"default tool was not Select");
+                ToolShortcut.Route(Keys.R,session.ToolKey); Program.Check(session.DrawMode==2 && !session.Locked,"R did not arm rectangle");
+                session.Finished(); Program.Check(session.DrawMode==-1,"one-shot did not select");
+                ToolShortcut.Route(Keys.R,session.ToolKey); ToolShortcut.Route(Keys.R,session.ToolKey); session.Finished();
+                Program.Check(session.Locked && session.DrawMode==2,"fresh current key did not lock");
+                ToolShortcut.Route(Keys.V,session.ToolKey); Program.Check(session.DrawMode==-1,"V did not select");
+                foreach(var key in new[]{Keys.Q,Keys.W,Keys.A,Keys.S,Keys.D,Keys.F,Keys.G}) Program.Check(!StyleKeys.Match(key,false,out _),"positional style key survived");
+                Program.Check(StyleKeys.Match(Keys.D3|Keys.Shift,false,out var fill) && fill.Fill && fill.Index==3,"fill palette broken");
+                Program.Check(StyleKeys.Match(Keys.D0,false,out var reset) && reset.Index==0,"palette reset broken");
+                var text=new TextEditSession(session,null,new TextShape(),true);
+                Program.Check(!text.Commit(null,true),"blank text committed");
+                controller.Dispose();
             }
         });
         Program.Test("headless handle/style primitives: clones, rollback and noops (no document undo)",()=>
@@ -57,8 +109,11 @@ internal static class GuardrailTests
                 Program.Check(Program.Fingerprint(obj.Shape)==current,"undo/deletion cancellation restored stale geometry");
                 obj.ReplaceShape(new LineShape(new Point3d(20,20,0),new Point3d(200,20,0)),false);
                 Program.Check(!AnnotationCommands.Apply(new[]{obj},"noop",s=>{}),"noop recorded");
+                var undo=new NativeShapeUndoAction(obj);
                 Program.Check(AnnotationCommands.Apply(new[]{obj},"style",s=>s.OverrideColor=Color.Red),"style not applied");
-                Program.Check(obj.Shape.OverrideColor==Color.Red,"style bypassed replace"); controller.Dispose();
+                Program.Check(obj.Shape.OverrideColor==Color.Red,"style bypassed replace");
+                string styled=Program.Fingerprint(obj.Shape); undo.Swap(obj); Program.Check(Program.Fingerprint(obj.Shape)==before,"style undo lost shape");
+                undo.Swap(obj); Program.Check(Program.Fingerprint(obj.Shape)==styled && !undo.ExpiresSolution,"style redo or expiration wrong"); controller.Dispose();
             }
         });
         if(NativeShapeTests.DocumentAvailable()) Program.Test("document handle cancellation stays clean; style changes record one undo",()=>

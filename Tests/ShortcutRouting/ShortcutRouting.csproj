@@ -7,11 +7,11 @@
     <NoWarn>CS0649</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../Utilities/ToolShortcut.cs" Link="ToolShortcut.cs" />
     <Compile Include="../../Enums/*.cs" Link="Enums/%(Filename)%(Extension)" />
     <Compile Include="../../Utilities/CanvasDrawingShortcut.cs" Link="CanvasDrawingShortcut.cs" />
     <Compile Include="../../Utilities/TextEditorControl.cs" Link="TextEditorControl.cs" />
     <Compile Include="../../Utilities/StyleKeys.cs" Link="StyleKeys.cs" />
-    <Compile Include="../../Utilities/DrawingKeyGesture.cs" Link="DrawingKeyGesture.cs" />
     <Compile Include="../../Utilities/AnnotationMenuKeys.cs" Link="AnnotationMenuKeys.cs" />
   </ItemGroup>
 </Project>

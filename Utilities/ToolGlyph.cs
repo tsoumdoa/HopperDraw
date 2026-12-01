@@ -12,6 +12,7 @@ namespace hopperdraw
             var p=new GraphicsPath();
             switch(tool)
             {
+                case -1: p.AddPolygon(new[]{new PointF(3,2),new PointF(12,9),new PointF(8,9),new PointF(6,14)}); break;
                 case 0: p.AddLine(3,13,13,3); break;
                 case 1: p.AddLines(new[]{new PointF(2,12),new PointF(6,4),new PointF(10,11),new PointF(14,5)}); break;
                 case 2: p.AddRectangle(new RectangleF(2,3,12,10)); break;
