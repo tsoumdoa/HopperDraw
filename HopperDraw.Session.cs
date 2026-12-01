@@ -77,8 +77,7 @@ namespace hopperdraw
             {
                 ShowNotice("Shape has no visible paint"); return;
             }
-            if (!RecordShapeUndo("Create annotation")) return;
-            Shapes.Add(shape); Changed();
+            NativeAnnotations.Add(OnPingDocument(), new[] { new NativeShapeObject(shape, BorderColor, LineThickness, DrawOrder != 0) }, "Create annotation");
         }
         internal void CancelGesture(bool commitText = false)
         {

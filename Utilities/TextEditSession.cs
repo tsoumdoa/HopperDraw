@@ -52,9 +52,13 @@ namespace hopperdraw
             bool restyled = !IsNew && StyleEdited && !(Draft.SameStyle(target) && Draft.SameTextStyle(target));
             if (IsNew && blank || !IsNew && text == target.Text && !restyled) return false;
             string name = IsNew ? "Create text" : blank ? "Delete text" : "Edit text";
+            if (IsNew)
+            {
+                Draft.Text = text;
+                return NativeAnnotations.Add(Owner.OnPingDocument(), new[] { new NativeShapeObject(Draft, Owner.BorderColor, Owner.LineThickness, Owner.DrawOrder != 0) }, name);
+            }
             if (!(record ?? (n => AnnotationCommands.Record(new[] { Owner }, n)))(name)) return false;
-            if (IsNew) { Draft.Text = text; Owner.Shapes.Add(Draft); }
-            else if (blank) { Remove(Owner.Shapes, TargetId); Owner.ClearSelection(); }
+            if (blank) { Remove(Owner.Shapes, TargetId); Owner.ClearSelection(); }
             else
             {
                 target.Text = text;

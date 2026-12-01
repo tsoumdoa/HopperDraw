@@ -228,6 +228,24 @@ internal static class NativeShapeTests
             }
         });
 
+        DocumentTest(documentAvailable, "drawing every tool appends selected native objects with one add undo", () =>
+        {
+            RegisterTypes();
+            using(var document=new GH_Document { Enabled=false })
+            {
+                var owner=new HopperDraw(); document.AddObject(owner,false);
+                foreach(var model in new DrawShape[] { Frame(), new LineShape(new Point3d(0,0,0),new Point3d(100,0,0)),
+                    new PolylineShape(new[] { new Point3d(0,0,0),new Point3d(100,50,0) }.ToList()),
+                    new CurveShape(new[] { new Point3d(0,0,0),new Point3d(100,0,0) }.ToList()) })
+                {
+                    owner.CompleteDraft(model);
+                    var native=document.Objects.OfType<NativeShapeObject>().Last();
+                    Program.Check(owner.Shapes.Count==0 && native.Attributes.Selected && !native.OnTop,"creation routing/selection/layer failed");
+                    document.UndoServer.PerformUndo(); Program.Check(!document.Objects.Contains(native),"add undo failed");
+                    document.UndoServer.PerformRedo();
+                }
+            }
+        });
         Program.Test("all shape kinds use native archives; replace rebases edits and undo", () =>
         {
             foreach (DrawShape model in new DrawShape[] { Frame(), new LineShape(new Point3d(0,0,0), new Point3d(100,0,0)),
