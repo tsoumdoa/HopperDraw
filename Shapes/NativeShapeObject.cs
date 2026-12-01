@@ -13,7 +13,7 @@ using System.Windows.Forms;
 namespace hopperdraw
 {
     /// <summary>One annotation document object. GH owns identity, selection, movement and grouping.</summary>
-    public sealed class NativeShapeObject : GH_DocumentObject
+    public sealed class NativeShapeObject : GH_DocumentObject, IGH_InstanceGuidDependent
     {
         public static readonly Guid TypeId = new Guid("96eaac68-5b6c-45a2-a21d-8d20720b58ed");
         private DrawShape _reference;
@@ -53,6 +53,14 @@ namespace hopperdraw
             AnnotationMenuBuilder.Selection(menu.Items,selected,controller.Session);
             if(Shape is TextShape) menu.Items.Add(new ToolStripMenuItem("Edit text",null,(s,e)=>CanvasAnnotationController.EditNative(canvas,this)));
             return true;
+        }
+
+        public void InstanceGuidsChanged(SortedDictionary<Guid,Guid> map)
+        {
+            if(IsOpaque) return; // Its uninterpreted payload must remain byte-for-byte recoverable.
+            Attributes.PerformLayout();
+            var copy=ShapeSnapshot.Clone(Shape); copy.PersistentId=InstanceGuid;
+            ReplaceShape(copy);
         }
 
         public override void CreateAttributes() => m_attributes = new NativeShapeAttributes(this);

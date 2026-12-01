@@ -116,6 +116,8 @@ internal static class NativeShapeTests
                 var oldShape = copied.InstanceGuid; var oldGroup = copiedGroup.InstanceGuid;
                 // The same two primitives used by GH_Document.MutateAllIds, without a document.
                 copied.Attributes.NewInstanceGuid(); copiedGroup.Attributes.NewInstanceGuid();
+                ((IGH_InstanceGuidDependent)copied).InstanceGuidsChanged(new SortedDictionary<Guid, Guid> { { oldShape,copied.InstanceGuid } });
+                Program.Check(copied.Shape.PersistentId!=shape.Shape.PersistentId,"pasted text/editor identity collides with source");
                 ((IGH_InstanceGuidDependent)copiedGroup).InstanceGuidsChanged(new SortedDictionary<Guid, Guid>
                     { { oldShape, copied.InstanceGuid }, { oldGroup, copiedGroup.InstanceGuid } });
                 Program.Check(copied.InstanceGuid != shape.InstanceGuid && copiedGroup.InstanceGuid != group.InstanceGuid, "IDs not regenerated");
