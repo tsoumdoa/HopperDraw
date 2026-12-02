@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
@@ -33,7 +33,12 @@ namespace hopperdraw
             float s=S; int width=(int)Math.Ceiling((7*34+8)*s),height=(int)Math.Ceiling(42*s);
             SetBounds(Math.Max(0,(_canvas.ClientSize.Width-width)/2),(int)(12*s),Math.Min(width,_canvas.ClientSize.Width),height);
             Backdrop=CanvasAnnotationController.CanvasBack(); Visible=Shown;
-            if(Visible) BringToFront(); Invalidate();
+            Invalidate();
+        }
+        protected override void OnDpiChangedAfterParent(EventArgs e)
+        {
+            base.OnDpiChangedAfterParent(e);
+            Sync();
         }
         internal void SyncMenu()
         {

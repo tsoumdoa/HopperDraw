@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
@@ -69,7 +69,6 @@ namespace hopperdraw
                 Cancel(); Points.Add(p); _version++; Held=true; _gestureZoom=1/Math.Max(.00001,scale); _closeScale=scale; _smoothing=smoothing; return null;
             }
             _press = screen; _started = !Active;
-            if (clicks > 1) return mode == 0 || mode == 3 ? Finish(mode, false) : null;
             if (Active && (mode == 0 || mode == 3))
             {
                 if (NearStart(p,scale)) return Finish(mode,true);
@@ -106,7 +105,7 @@ namespace hopperdraw
         {
             if (Held || mode==4 || mode==5 || Points.Count < 2) return null;
             DrawShape shape = mode == 0 ? (closed || Points.Count>2 ? (DrawShape)new PolylineShape(Points.ToList(),closed) : new LineShape(Points[0], Points.Last())) :
-                mode == 2 ? Frame(Points[0], Points.Last()) : mode == 1 ? (DrawShape)new PolylineShape(Points.ToList(), closed) : new CurveShape(Points.ToList(), closed);
+                mode == 2 ? Frame(Points[0], Points.Last()) : new CurveShape(Points.ToList(), closed);
             Cancel(); return shape;
         }
         internal DrawShape Preview(int mode, Point3d p, bool shift)
@@ -119,7 +118,7 @@ namespace hopperdraw
             if (mode == 0) return Points.Count==1 ? (DrawShape)new LineShape(Points[0],p) : new PolylineShape(Points.Concat(new[]{p}).ToList());
             if (mode == 2) return Frame(Points[0], p);
             var points = Points.Concat(new[] { p }).ToList();
-            return mode == 1 ? (DrawShape)new PolylineShape(points) : new CurveShape(points);
+            return new CurveShape(points);
         }
         internal static bool Moved(Point a, Point b, Size threshold) => Math.Abs(a.X-b.X) > threshold.Width/2 || Math.Abs(a.Y-b.Y) > threshold.Height/2;
         private static Point3d Square(Point3d a, Point3d b)

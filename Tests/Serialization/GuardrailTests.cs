@@ -38,7 +38,32 @@ internal static class GuardrailTests
                 Program.Check(canvas.ActiveInteraction==null && CanvasAnnotationController.Count==before,"session/interaction retained");
             }
         });
-        Program.Test("Line gesture covers drag, multipoint, endpoint, closure, double-click and provisional search",()=>
+        Program.Test("canvas drag events gate production tool shortcuts until leave or drop",()=>
+        {
+            using(var canvas=new GH_Canvas())
+            {
+                var controller=CanvasAnnotationController.Attach(canvas);
+                var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+                var field=typeof(CanvasAnnotationController).GetField("_externalDrag",flags);
+                bool Allowed()=>ToolShortcut.Allowed(MouseButtons.None,true,false,false,(bool)field.GetValue(controller));
+                void Event(string name,EventArgs e)
+                {
+                    // Invoke our actual event registration; GH's other subscriber parses OS drag data in Rhino.
+                    var key=typeof(Control).GetFields(System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic)
+                        .First(f=>f.Name.IndexOf(name.Substring(2),StringComparison.OrdinalIgnoreCase)>=0).GetValue(null);
+                    var events=(System.ComponentModel.EventHandlerList)typeof(System.ComponentModel.Component).GetProperty("Events",flags).GetValue(canvas);
+                    var handlers=events[key];
+                    foreach(var handler in handlers?.GetInvocationList() ?? new Delegate[0])
+                        if(ReferenceEquals(handler.Target,controller)) handler.DynamicInvoke(canvas,e);
+                }
+                var drag=new DragEventArgs(new DataObject(),0,10,10,DragDropEffects.Copy,DragDropEffects.Copy);
+                Program.Check(Allowed(),"idle keys blocked"); Event("OnDragEnter",drag); Program.Check(!Allowed(),"external drag admitted C");
+                Event("OnDragLeave",EventArgs.Empty); Program.Check(Allowed(),"leave left tools blocked");
+                Event("OnDragEnter",drag); Event("OnDragDrop",drag); Program.Check(Allowed(),"drop left tools blocked");
+                controller.Dispose(); Event("OnDragEnter",drag); Program.Check(Allowed(),"disposed drag handler retained");
+            }
+        });
+        Program.Test("Line draft primitives cover drag, multipoint, endpoint, closure and provisional state",()=>
         {
             var draft=new AnnotationDraft(); var threshold=new Size(6,6);
             Point3d P(double x,double y=0)=>new Point3d(x,y,0);
@@ -55,9 +80,6 @@ internal static class GuardrailTests
             Down(0); Down(100); Down(100,100);
             var closed=draft.Down(0,P(2,2),new Point(2,2),1,false,1) as PolylineShape;
             Program.Check(closed?.Closed==true && closed.Points.Count==3,"first-point closure failed");
-            Down(0); Down(100); Down(100,100);
-            var doubled=draft.Down(0,P(100,100),new Point(100,100),2,false,1) as PolylineShape;
-            Program.Check(doubled?.Points.Count==3 && !doubled.Closed && !draft.Active,"double-click duplicated a vertex");
             using(var canvas=new GH_Canvas())
             {
                 var controller=CanvasAnnotationController.Attach(canvas); controller.Session.SetTool(0);
@@ -103,11 +125,12 @@ internal static class GuardrailTests
                 interaction.RespondToMouseMove(canvas,new GH_CanvasMouseEvent(canvas.Viewport,new MouseEventArgs(MouseButtons.Left,1,40,80,0)));
                 Program.Check(Program.Fingerprint(obj.Shape)!=before,"handle did not edit"); interaction.Cancel(); canvas.ActiveInteraction=null;
                 Program.Check(Program.Fingerprint(obj.Shape)==before,"cancel did not restore");
+                var restored=ShapeSnapshot.Clone(obj.Shape);
                 var abandoned=new AnnotationInteraction(controller,canvas,press,obj,0);
                 abandoned.RespondToMouseMove(canvas,new GH_CanvasMouseEvent(canvas.Viewport,new MouseEventArgs(MouseButtons.Left,1,70,90,0)));
                 string current=Program.Fingerprint(obj.Shape); abandoned.Cancel(false);
                 Program.Check(Program.Fingerprint(obj.Shape)==current,"undo/deletion cancellation restored stale geometry");
-                obj.ReplaceShape(new LineShape(new Point3d(20,20,0),new Point3d(200,20,0)),false);
+                obj.ReplaceShape(restored,false);
                 Program.Check(!AnnotationCommands.Apply(new[]{obj},"noop",s=>{}),"noop recorded");
                 var undo=new NativeShapeUndoAction(obj);
                 Program.Check(AnnotationCommands.Apply(new[]{obj},"style",s=>s.OverrideColor=Color.Red),"style not applied");

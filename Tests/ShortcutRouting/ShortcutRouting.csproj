@@ -4,14 +4,16 @@
     <TargetFramework>net48</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <!-- Callbacks the plugin assigns are unused by the remaining routing tests. -->
-    <NoWarn>CS0649</NoWarn>
+    <NoWarn>CS0649;NU1701</NoWarn>
+    <LangVersion>latest</LangVersion>
+    <ShouldRemoveRhinoReferences>false</ShouldRemoveRhinoReferences>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../Utilities/ToolShortcut.cs" Link="ToolShortcut.cs" />
+    <Compile Include="../../AnnotationPriority.cs" Link="AnnotationPriority.cs" />
     <Compile Include="../../Enums/*.cs" Link="Enums/%(Filename)%(Extension)" />
-    <Compile Include="../../Utilities/CanvasDrawingShortcut.cs" Link="CanvasDrawingShortcut.cs" />
-    <Compile Include="../../Utilities/TextEditorControl.cs" Link="TextEditorControl.cs" />
-    <Compile Include="../../Utilities/StyleKeys.cs" Link="StyleKeys.cs" />
-    <Compile Include="../../Utilities/AnnotationMenuKeys.cs" Link="AnnotationMenuKeys.cs" />
+    <Compile Include="../../Shapes/*.cs" Link="Shapes/%(Filename)%(Extension)" />
+    <Compile Include="../../Utilities/*.cs" Link="Utilities/%(Filename)%(Extension)" />
+    <PackageReference Include="Grasshopper" Version="8.0.23304.9001" />
+    <PackageReference Include="System.Resources.Extensions" Version="4.6.0" />
   </ItemGroup>
 </Project>

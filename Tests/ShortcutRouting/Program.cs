@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
@@ -140,19 +140,30 @@ internal static class Program
                     {
                         Run("tool letters preempt Rhino forwarding; only fresh presses toggle lock; drag and D remain native", () =>
                         {
-                            int tool=-1,calls=0; bool locked=false,dragging=false;
-                            a.Command=key=>!dragging && ToolShortcut.Route(key,mode=> { calls++; if(mode>=0 && mode==tool) locked=!locked; else tool=mode; });
-                            Down(canvas,Keys.R); Application.DoEvents();
-                            SendMessage(canvas.Handle,0x215,IntPtr.Zero,IntPtr.Zero); // normal drawing mouse-up while R is still held
-                            Down(canvas,Keys.R,true); Up(canvas,Keys.R); Application.DoEvents();
-                            Check(tool==2 && !locked && calls==1 && _forwarded==0 && _characters==0,"tool key repeated or leaked");
-                            Tap(canvas,Keys.R); Check(locked && calls==2,"fresh second key did not lock");
-                            foreach(var key in new[]{Keys.L,Keys.C,Keys.P,Keys.T,Keys.V}) Tap(canvas,key);
-                            Check(tool==-1 && calls==7 && _forwarded==0 && _characters==0,"tool key leaked to Rhino/WM_CHAR");
-                            dragging=true; Tap(canvas,Keys.C); Check(calls==7 && _forwarded==1,"cluster insertion C was intercepted");
-                            dragging=false; Tap(canvas,Keys.D); Tap(canvas,Keys.D); Check(calls==7 && _forwarded==3,"DD still activated");
-                            text.Focus(); Tap(text,Keys.R); Check(calls==7,"other text control stole a tool key"); canvas.Focus();
-                            a.Command=null;
+                            using(var host=new Grasshopper.GUI.Canvas.GH_Canvas())
+                            {
+                                var controller=CanvasAnnotationController.Attach(host); var session=controller.Session;
+                                int calls=0; bool dragging=false;
+                                // Exercise production gating and actual session transitions through the HWND router.
+                                a.Command=key=>ToolShortcut.Allowed(MouseButtons.None,canvas.Focused,false,false,dragging) &&
+                                    ToolShortcut.Route(key,mode=> { calls++; session.ToolKey(mode); });
+                                Down(canvas,Keys.R); Application.DoEvents();
+                                SendMessage(canvas.Handle,0x215,IntPtr.Zero,IntPtr.Zero);
+                                Down(canvas,Keys.R,true); Up(canvas,Keys.R); Application.DoEvents();
+                                Check(session.DrawMode==2 && !session.Locked && calls==1 && _forwarded==0 && _characters==0,"tool key repeated or leaked");
+                                Tap(canvas,Keys.R); Check(session.Locked && calls==2,"fresh second key did not lock");
+                                foreach(var key in new[]{Keys.L,Keys.C,Keys.P,Keys.T,Keys.V}) Tap(canvas,key);
+                                Check(session.DrawMode==-1 && calls==7 && _forwarded==0 && _characters==0,"tool key leaked to Rhino/WM_CHAR");
+                                dragging=true; Tap(canvas,Keys.C); Check(calls==7 && _forwarded==1,"cluster insertion C was intercepted");
+                                dragging=false; Tap(canvas,Keys.D); Tap(canvas,Keys.D); Check(calls==7 && _forwarded==3,"DD still activated");
+                                text.Focus(); Tap(text,Keys.R); Check(calls==7,"other text control stole a tool key"); canvas.Focus();
+                                foreach(var allowed in new[]{
+                                    ToolShortcut.Allowed(MouseButtons.Left,true,false,false,false),
+                                    ToolShortcut.Allowed(MouseButtons.None,false,false,false,false),
+                                    ToolShortcut.Allowed(MouseButtons.None,true,true,false,false),
+                                    ToolShortcut.Allowed(MouseButtons.None,true,false,true,false)}) Check(!allowed,"guard admitted native input");
+                                controller.Dispose(); a.Command=null;
+                            }
                         }, a);
                         Run("inline editor bypasses hostile KeyPreview and menus while letters and editing stay native", () =>
                         {
@@ -205,6 +216,20 @@ internal static class Program
                             }
                         }, a);
                     }
+                    Run("text Escape commits once after flyout dismissal and retains the buffer",()=>
+                    {
+                        using(var editor=new TextEditorControl { Text="Keep my edit",Size=new Size(200,80) })
+                        {
+                            int commits=0; bool flyout=true;
+                            editor.Dismiss=()=> { bool wasOpen=flyout; flyout=false; return wasOpen; };
+                            editor.EscapeCommit=()=> { commits++; Check(editor.Text=="Keep my edit","Escape changed buffer"); };
+                            form.Controls.Add(editor); editor.Focus();
+                            Tap(editor,Keys.Escape); Check(commits==0,"flyout dismissal committed text");
+                            Down(editor,Keys.Escape); Down(editor,Keys.Escape,true); Up(editor,Keys.Escape); Application.DoEvents();
+                            Check(commits==1,"Escape did not commit exactly once");
+                            form.Controls.Remove(editor); canvas.Focus();
+                        }
+                    });
                     Run("last owner removal restores form preview", () =>
                     {
                         Tap(canvas, Keys.D); Check(_forwarded == 1, "Hook remained after removal");
