@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -219,7 +219,7 @@ namespace hopperdraw
         {
             var target = new SelectionTarget(selected); var leaves = target.Shapes;
             var texts = target.Texts;
-            if (texts.Length > 0) TextMenu(items, texts, target.ApplyText, () => session.EditText(texts[0]));
+            if (texts.Length > 0) TextMenu(items, texts, target.ApplyText);
             var stroke = Sub(items, "Stroke");
             bool sameColor = StyleTarget.Uniform(leaves, l => l.OverrideColor, out Color? color);
             bool sameWidth = StyleTarget.Uniform(leaves, l => l.ThicknessMultiplier, out float width);

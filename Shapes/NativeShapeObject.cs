@@ -51,7 +51,8 @@ namespace hopperdraw
             var selected=controller.Selected;
             if(!selected.Contains(this)) selected=new[]{this};
             AnnotationMenuBuilder.Selection(menu.Items,selected,controller.Session);
-            if(Shape is TextShape) menu.Items.Add(new ToolStripMenuItem("Edit text",null,(s,e)=>CanvasAnnotationController.EditNative(canvas,this)));
+            if(Shape is TextShape) menu.Items.Add(new ToolStripMenuItem("Edit text…",null,(s,e)=>CanvasAnnotationController.EditNative(canvas,this)) { Name="Edit text…" });
+            AnnotationMenuKeys.Apply(menu.Items);
             return true;
         }
 
@@ -73,12 +74,12 @@ namespace hopperdraw
         internal static void NotifySelection(NativeShapeObject shape) => SelectionChanged?.Invoke(shape);
 
         // Rebase all edits at the current pivot so later GH movement never restores stale geometry.
-        internal void ReplaceShape(DrawShape shape)
+        internal void ReplaceShape(DrawShape shape, bool markModified = true)
         {
             if (IsOpaque) throw new InvalidOperationException("Unreadable annotation geometry cannot be edited.");
             SetShape(shape, Attributes.Pivot);
             var document = OnPingDocument();
-            if (document != null) document.IsModified = true;
+            if (markModified && document != null) document.IsModified = true;
             Instances.ActiveCanvas?.Invalidate();
             NotifySelection(this);
         }
@@ -212,7 +213,7 @@ namespace hopperdraw
         }
         public override GH_ObjectResponse RespondToMouseDoubleClick(GH_Canvas sender,GH_CanvasMouseEvent e)
         {
-            if(e.Button==MouseButtons.Left && Owner.Shape is TextShape && !Owner.IsOpaque)
+            if(Environment.OSVersion.Platform==PlatformID.Win32NT && e.Button==MouseButtons.Left && Owner.Shape is TextShape && !Owner.IsOpaque)
             { CanvasAnnotationController.EditNative(sender,Owner); return GH_ObjectResponse.Handled; }
             return GH_ObjectResponse.Ignore;
         }

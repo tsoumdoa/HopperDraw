@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -133,7 +133,7 @@ namespace hopperdraw
                         FillColor(AnnotationMenuBuilder.FillColors[i - 1]); return "Fill: " + AnnotationMenuBuilder.FillNames[i - 1];
                     }
                     Color? color = i == 0 ? (Color?)null : AnnotationMenuBuilder.Colors[i - 1];
-                    string name = i == 0 ? "component color" : AnnotationMenuBuilder.ColorNames[i - 1];
+                    string name = i == 0 ? "default black" : AnnotationMenuBuilder.ColorNames[i - 1];
                     if (text) { TextColor(color); return "Text color: " + name; }
                     StrokeColor(color); return "Color: " + name;
                 case StyleKeyRow.Upper:

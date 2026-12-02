@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
@@ -17,6 +17,7 @@ namespace hopperdraw
         private readonly NativeShapeObject _object;
         private readonly int _handle;
         private readonly DrawShape _before;
+        private readonly Grasshopper.Kernel.GH_Document _document;
         private readonly NativeShapeUndoAction _undo;
         private bool _done,_down,_autoPan;
         private readonly GH_CanvasMouseEvent _press;
@@ -24,7 +25,7 @@ namespace hopperdraw
         private static ContextMenuStrip _lastMenu;
         internal AnnotationInteraction(CanvasAnnotationController controller,GH_Canvas canvas,GH_CanvasMouseEvent e,NativeShapeObject obj=null,int handle=-1) : base(canvas,e,false)
         {
-            _press=e; _controller=controller; _session=controller.Session; _object=obj; _handle=handle;
+            _press=e; _controller=controller; _session=controller.Session; _document=canvas.Document; _object=obj; _handle=handle;
             if(obj!=null) { obj.Attributes.PerformLayout(); _before=ShapeSnapshot.Clone(obj.Shape); _undo=new NativeShapeUndoAction(obj); }
         }
         public override GH_ObjectResponse RespondToMouseDown(GH_Canvas sender,GH_CanvasMouseEvent e)
@@ -51,7 +52,7 @@ namespace hopperdraw
             if(_object!=null)
             {
                 var proposal=Edit(_before,_handle,P(e.CanvasLocation),Shift);
-                if(ShapeRenderer.ValidPoints(proposal.GetPoints()) && (!(proposal is TextShape t) || !t.BoxWidth.HasValue || TextShape.ValidBox(t.Anchor.X,t.BoxWidth.Value))) _object.ReplaceShape(proposal);
+                if(ShapeRenderer.ValidPoints(proposal.GetPoints()) && (!(proposal is TextShape t) || !t.BoxWidth.HasValue || TextShape.ValidBox(t.Anchor.X,t.BoxWidth.Value))) _object.ReplaceShape(proposal, false);
             }
             else if(_session.Draft.Held)
                 _session.Draft.Sample(P(e.CanvasLocation),sender.Viewport.ProjectPoint(_session.Draft.Points.Last().ToPointF()),e.ControlLocation);
@@ -107,7 +108,11 @@ namespace hopperdraw
                 if(!ShapeSnapshot.Same(_before,_object.Shape))
                 {
                     var record=new GH_UndoRecord("HopperDraw: Edit annotation handle"); record.AddAction(_undo);
-                    if(sender.Document!=null && sender.Document.UndoUtil.RecordEvent(record)==Guid.Empty) _object.ReplaceShape(_before);
+                    if(sender.Document!=null)
+                    {
+                        if(sender.Document.UndoUtil.RecordEvent(record)==Guid.Empty) _object.ReplaceShape(_before, false);
+                        else sender.Document.IsModified=true;
+                    }
                 }
             }
             else
@@ -118,10 +123,10 @@ namespace hopperdraw
             }
             sender.Invalidate(); return GH_ObjectResponse.Release;
         }
-        internal void Cancel()
+        internal void Cancel(bool restore = true)
         {
             if(_done) return; _done=true; StopPan();
-            if(_object!=null) _object.ReplaceShape(_before); else if(!Context) _session.Draft.Cancel();
+            if(_object!=null) _object.ReplaceShape(_before, false); else if(!Context) _session.Draft.Cancel();
         }
         private void StopPan() { if(_autoPan) { m_canvas.StopAutoPan(); _autoPan=false; } }
         public override void Destroy()

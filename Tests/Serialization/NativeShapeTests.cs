@@ -322,7 +322,7 @@ internal static class NativeShapeTests
         else Console.WriteLine("SKIP (requires Rhino runtime): " + name);
     }
 
-    private static bool DocumentAvailable()
+    internal static bool DocumentAvailable()
     {
         try
         {

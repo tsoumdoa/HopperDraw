@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Grasshopper;
 using Grasshopper.GUI.Canvas;
 using Grasshopper.Kernel;
@@ -17,7 +17,11 @@ namespace hopperdraw
             if(Instances.IsDocumentEditor) Created(Instances.ActiveCanvas);
             return GH_LoadingInstruction.Proceed;
         }
-        private static void Created(GH_Canvas canvas) => CanvasAnnotationController.Attach(canvas);
+        private static void Created(GH_Canvas canvas)
+        {
+            try { CanvasAnnotationController.Attach(canvas); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine("HopperDraw session attach skipped: " + ex); }
+        }
         private static void Destroyed(GH_Canvas canvas) => CanvasAnnotationController.Detach(canvas);
         private static void Widgets(object sender, GH_CanvasWidgetListEventArgs e)
         {
