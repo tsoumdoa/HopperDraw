@@ -13,7 +13,7 @@ internal static class ComponentGateTests
 {
     internal static void Run()
     {
-        Program.Test("visible Hopper Draw enabler round-trips identity, disabled state and pivot with no parameters", () =>
+        Program.Test("visible Hopper Draw enabler round-trips identity, disabled state, pivot and output identity", () =>
         {
             foreach (bool binary in new[] { false, true })
             {
@@ -24,8 +24,9 @@ internal static class ComponentGateTests
                 var loaded = new HopperDrawComponent(); loaded.CreateAttributes();
                 Program.Check(saved.ExtractObject(loaded, "Gate"), "component read");
                 Program.Check(loaded.InstanceGuid == component.InstanceGuid && loaded.Locked && loaded.Attributes.Pivot == component.Attributes.Pivot, "component state changed");
+                Program.Check(loaded.Params.Output.Select(p => p.InstanceGuid).SequenceEqual(component.Params.Output.Select(p => p.InstanceGuid)), "output identity changed");
                 Program.Check(loaded.ComponentGuid != new LegacyHopperDrawComponent().ComponentGuid && loaded.Exposure != GH_Exposure.hidden, "legacy GUID reused or enabler hidden");
-                Program.Check(loaded.Params.Input.Count == 0 && loaded.Params.Output.Count == 0 && loaded.NickName == "HD" && loaded.Category == "Params" && loaded.SubCategory == "Util", "component contract");
+                Program.Check(loaded.Params.Input.Count == 0 && loaded.Params.Output.Count == 4 && loaded.NickName == "Hopper Draw" && loaded.Category == "Params" && loaded.SubCategory == "Util", "component contract");
             }
         });
         Program.Test("gate decision requires any unlocked new enabler; annotations and legacy shims do not enable", () =>

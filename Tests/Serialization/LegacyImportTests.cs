@@ -143,6 +143,7 @@ internal static class LegacyImportTests
             var pivot = new PointF(321,654);
             var plan = new LegacyImportPlan(shim.Payload,shim.InstanceGuid,new[]{group},false,pivot);
             Program.Check(plan.Enabler != null && plan.Enabler.Attributes.Pivot == pivot && !plan.Enabler.Locked, "missing/misplaced enabler");
+            Program.Check(plan.Enabler.Params.Output.Count == 4 && AnnotationStatistics.Compute(plan.Objects).Count == shim.Payload.Shapes.Count, "import statistics/output contract");
             plan.ApplyGroups(); Program.Check(group.ObjectIDs.Contains(plan.Enabler.InstanceGuid), "enabler lost groups");
             var existing = new LegacyImportPlan(shim.Payload,shim.InstanceGuid,Array.Empty<GH_Group>(),true,pivot);
             Program.Check(existing.Enabler == null, "existing enabler duplicated");

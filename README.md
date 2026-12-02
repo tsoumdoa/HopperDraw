@@ -17,6 +17,12 @@ D D resumes the last-used tool in this canvas session. Escape returns to Select;
 Escape again (or Select, then Escape) closes the strip. With an enabled component,
 a bare D is consumed while waiting for the second D.
 
+The component always displays **Hopper Draw** on its body. Its read-only outputs
+update with annotation edits, paste and undo: **Count** includes unreadable
+placeholders; **Shapes** lists nonzero counts by kind (freehand is counted as
+Curve); **Text** lists text contents in document order; **Layers** counts readable
+annotations Behind wires and On top.
+
 Tools return to Select after creating one shape, with the new annotation selected.
 Click lock or press the active tool's key again to keep drawing with it. Escape
 cancels the draft and returns to Select. Shift snaps lines, squares rectangles,

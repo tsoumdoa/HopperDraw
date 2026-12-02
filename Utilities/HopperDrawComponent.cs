@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using Grasshopper.Kernel;
@@ -9,27 +10,149 @@ namespace hopperdraw
     public sealed class HopperDrawComponent : GH_Component
     {
         public static readonly Guid TypeId = new Guid("9a4f78bf-e17c-4911-91b5-ae3be0b93ef6");
-        public HopperDrawComponent() : base("Hopper Draw", "HD",
+        private GH_Document _document;
+        private AnnotationRefreshQueue _refresh;
+        private readonly HashSet<NativeShapeObject> _annotations = new HashSet<NativeShapeObject>();
+
+        public HopperDrawComponent() : base("Hopper Draw", "Hopper Draw",
             "Place this component to enable drawing. Press D D on the canvas to draw; Esc returns to Select, then closes the strip.", "Params", "Util")
-        { Message = "D D to draw"; }
+        { Message = "D D to draw"; IconDisplayMode = GH_IconDisplayMode.name; }
         public override Guid ComponentGuid => TypeId;
         protected override void RegisterInputParams(GH_InputParamManager p) { }
-        protected override void RegisterOutputParams(GH_OutputParamManager p) { }
+        protected override void RegisterOutputParams(GH_OutputParamManager p)
+        {
+            p.AddIntegerParameter("Count", "N", "Total native annotations in this document, including unreadable placeholders.", GH_ParamAccess.item);
+            p.AddTextParameter("Shapes", "S", "Nonzero counts by kind: Rectangle, Ellipse, Line, Polyline, Curve (including freehand), Text, Unreadable.", GH_ParamAccess.list);
+            p.AddTextParameter("Text", "T", "Contents of each readable text annotation in document order; empty when there are none.", GH_ParamAccess.list);
+            p.AddTextParameter("Layers", "L", "Readable annotation counts: Behind wires and On top. Unreadable placeholders are excluded because their layer is unknown.", GH_ParamAccess.list);
+        }
         public override void AddedToDocument(GH_Document document)
         {
             base.AddedToDocument(document);
+            ObserveAnnotations(document);
             // GH file read adds objects without ObjectsAdded. Start observing even
             // before any canvas exists; Context.Open refreshes the completed read.
             DrawingGate.Observe(document)?.Refresh();
         }
         public override bool Read(GH_IO.Serialization.GH_IReader reader)
         {
-            bool read = base.Read(reader);
+            // 0.4.1 wrote no parameter chunks. Let GH read the original zero-parameter
+            // contract, then restore the new outputs, avoiding its missing-chunk errors.
+            bool legacy = !reader.ChunkExists("param_output", 0) &&
+                !reader.ChunkExists("param_input", 0) && !reader.ChunkExists("ParameterData");
+            var outputs = legacy ? Params.Output.ToArray() : Array.Empty<IGH_Param>();
+            foreach (var output in outputs) Params.UnregisterOutputParameter(output, false);
+            bool read;
+            try { read = base.Read(reader); }
+            finally
+            {
+                foreach (var output in outputs) Params.RegisterOutputParam(output);
+                if (legacy) Params.OnParametersChanged();
+            }
+            NickName = "Hopper Draw";
+            IconDisplayMode = GH_IconDisplayMode.name;
+            _refresh?.Request();
             // Undo can restore Locked directly without raising ObjectChanged.
             DrawingGate.Observe(OnPingDocument())?.Refresh();
             return read;
         }
-        protected override void SolveInstance(IGH_DataAccess da) => UpdateRemarks();
+        public override void RemovedFromDocument(GH_Document document)
+        {
+            ObserveAnnotations(null);
+            base.RemovedFromDocument(document);
+        }
+
+        public override void DocumentContextChanged(GH_Document document, GH_DocumentContext context)
+        {
+            base.DocumentContextChanged(document, context);
+            if (context == GH_DocumentContext.Close) ObserveAnnotations(null);
+            else if (context == GH_DocumentContext.Open || context == GH_DocumentContext.Loaded)
+            {
+                ObserveAnnotations(document);
+                // File read can populate the object table without ObjectsAdded.
+                SynchronizeAnnotations();
+                _refresh?.Request();
+            }
+        }
+
+        private void ObserveAnnotations(GH_Document document)
+        {
+            if (ReferenceEquals(document, _document)) return;
+            if (_document != null)
+            {
+                _document.ObjectsAdded -= AnnotationsAdded;
+                _document.ObjectsDeleted -= AnnotationsDeleted;
+                _document.UndoStateChanged -= AnnotationUndoChanged;
+            }
+            foreach (var annotation in _annotations) annotation.ObjectChanged -= AnnotationChanged;
+            _annotations.Clear();
+            _refresh?.Dispose();
+            _refresh = null;
+            _document = document;
+            if (document == null) return;
+            _refresh = new AnnotationRefreshQueue(
+                callback => document.ScheduleSolution(20, d => callback()),
+                () =>
+                {
+                    // Normally GH invokes schedules before solving; also guard against
+                    // another plugin manually starting a nested solution mid-process.
+                    if (document.SolutionState == GH_ProcessStep.Process) _refresh?.Request();
+                    else ExpireSolution(false);
+                });
+            SynchronizeAnnotations();
+            document.ObjectsAdded += AnnotationsAdded;
+            document.ObjectsDeleted += AnnotationsDeleted;
+            document.UndoStateChanged += AnnotationUndoChanged;
+            _refresh.Request();
+        }
+
+        private void SynchronizeAnnotations()
+        {
+            if (_document == null) return;
+            var current = new HashSet<NativeShapeObject>(_document.Objects.OfType<NativeShapeObject>());
+            foreach (var removed in _annotations.Where(a => !current.Contains(a)).ToArray())
+            {
+                removed.ObjectChanged -= AnnotationChanged;
+                _annotations.Remove(removed);
+            }
+            foreach (var annotation in current) Watch(annotation);
+        }
+
+        private void Watch(NativeShapeObject annotation)
+        {
+            if (_annotations.Add(annotation)) annotation.ObjectChanged += AnnotationChanged;
+        }
+
+        private void AnnotationsAdded(object sender, GH_DocObjectEventArgs e)
+        {
+            bool changed = false;
+            foreach (var annotation in e.Objects.OfType<NativeShapeObject>()) { Watch(annotation); changed = true; }
+            if (changed) _refresh?.Request();
+        }
+
+        private void AnnotationsDeleted(object sender, GH_DocObjectEventArgs e)
+        {
+            bool changed = false;
+            foreach (var annotation in e.Objects.OfType<NativeShapeObject>())
+            {
+                annotation.ObjectChanged -= AnnotationChanged;
+                changed |= _annotations.Remove(annotation);
+            }
+            if (changed) _refresh?.Request();
+        }
+
+        private void AnnotationChanged(IGH_DocumentObject sender, GH_ObjectChangedEventArgs e) => _refresh?.Request();
+        private void AnnotationUndoChanged(object sender, GH_DocUndoEventArgs e) => _refresh?.Request();
+
+        protected override void SolveInstance(IGH_DataAccess da)
+        {
+            var stats = AnnotationStatistics.Compute(OnPingDocument()?.Objects.OfType<NativeShapeObject>() ?? Enumerable.Empty<NativeShapeObject>());
+            da.SetData(0, stats.Count);
+            da.SetDataList(1, stats.Shapes);
+            da.SetDataList(2, stats.Text);
+            da.SetDataList(3, stats.Layers);
+            UpdateRemarks();
+        }
         internal void UpdateRemarks()
         {
             ClearRuntimeMessages();

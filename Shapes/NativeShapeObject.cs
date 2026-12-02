@@ -19,7 +19,12 @@ namespace hopperdraw
         private DrawShape _reference;
         private PointF _referencePivot;
         private DrawShape _shape;
-        public bool OnTop { get; set; } = false;
+        private bool _onTop;
+        public bool OnTop
+        {
+            get => _onTop;
+            set { if (_onTop == value) return; _onTop = value; OnObjectChanged("Annotation"); }
+        }
         public Color BaseColor => Color.Black;
         public float BaseWidth => 8;
         // Geometry is owned by this object; editing it in place is intentionally outside this spike.
@@ -88,6 +93,7 @@ namespace hopperdraw
             if (markModified && document != null) document.IsModified = true;
             Instances.ActiveCanvas?.Invalidate();
             NotifySelection(this);
+            OnObjectChanged("Annotation");
         }
 
         private void SetShape(DrawShape shape, PointF pivot)
@@ -160,6 +166,7 @@ namespace hopperdraw
                 Diagnostic = "Unreadable annotation; geometry and movement are disabled. " + ex.Message;
                 Attributes.ExpireLayout(); Attributes.PerformLayout();
             }
+            OnObjectChanged("Annotation");
             return true;
         }
     }
@@ -171,7 +178,12 @@ namespace hopperdraw
         public override PointF Pivot
         {
             get => base.Pivot;
-            set { if (!Owner.IsOpaque) base.Pivot = value; }
+            set
+            {
+                if (Owner.IsOpaque || base.Pivot == value) return;
+                base.Pivot = value;
+                Owner.OnObjectChanged("Annotation");
+            }
         }
         public override bool Selected
         {
