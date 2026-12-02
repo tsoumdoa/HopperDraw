@@ -1,147 +1,38 @@
 # HopperDraw
 
-Persistent annotation lines, polylines, frames, curves (including freehand), text, and groups on the Grasshopper canvas in Rhino 8. Annotations belong to a **Hopper Draw** component and use absolute canvas coordinates. They stay in place when the component moves.
+Canvas annotations for Grasshopper in Rhino 8. Version 0.3.5-beta.
 
 ## Start drawing
 
-1. Build the plugin for your Rhino runtime (see Development), then load the resulting `hopperborder.gha` through Grasshopper's component libraries folder and restart Rhino. Keep one copy installed.
-2. Place **Hopper Draw** from **Params > Util**. Leave Active and Show enabled. Choose a tool in the component's **HopperDraw > Drawing > Tool** menu or through input M. A wired M input controls the tool and disables menu choices.
-3. Focus the canvas and press and release **D twice**. The component footer shows `ON`; a bottom-centre **style bar** shows the six tools and the current pen. Action hints stay for about three seconds and fade above the bar; they remain visible during drafts and text editing. Set the next-shape style on the bar (see Style bar) or in **Drawing > Pen**. While drawing, the bottom letter row picks the tool, in the order of the buttons: **Z** Line, **X** Polyline, **C** Frame, **V** Curve, **B** Freehand, **N** Text. **D D N** enters Text immediately; there is no suffix timing window. Tool keys require canvas focus, no modifiers/buttons, and no editor/menu/native interaction. Switching cancels the unfinished gesture; choosing the current tool does nothing. A wired M consumes the key, shows **Disconnect M to switch tools**, and keeps the draft. External M tool changes keep drawing mode enabled.
+Add **Hopper Draw** from Params / Util, then press **D D** over the canvas.
+Choose Line (Z), Polyline (X), Rectangle (C), Curve (V), Pen (B), or Text (N).
+Drag to draw; click to add polyline/curve vertices; Enter finishes. Shift snaps.
+The bottom style bar edits the session pen. Pens are session-only.
 
-Line and frame support **press-drag-release** and **click-click**. Polyline and curve add a vertex per click. **Enter** finishes an **open** stroke without a duplicate endpoint and keeps the tool active. **Double-click the canvas** finishes the stroke and exits drawing mode. With at least three distinct vertices, click the first point to close; a ring highlights it nearby. **Backspace** removes the last draft vertex. **Shift** snaps segments to 45-degree increments and makes frames square.
+Each new annotation is a separate native Grasshopper object, selected immediately
+on creation. Use GH selection, dragging, arrow-key nudge, Delete, Ctrl+G and
+copy/paste. Save/load and native add/move undo retain annotations independently
+of the temporary Hopper Draw component.
 
-**Freehand (M=4)** uses hold-drag-release; Curve keeps click-to-add behavior. Freehand ignores Shift, Enter and Backspace. Double-clicking the canvas exits drawing mode. Release creates one curve, or closes a meaningful loop when released within the start ring (9 screen pixels). Clicks and tiny strokes create nothing. Escape, focus/capture loss, document changes, disabling the owner, or switching tools discard a held stroke, including its trailing mouse-up. The pen's **Smoothing > Low / Medium / High** choice is session-only (Medium by default). Sampling follows auto-pan, keeps open endpoints fixed and bounds long strokes for responsive drawing.
+New annotations default to **Behind wires**, with outline-only picking so a
+selection rectangle can start inside a backdrop. The temporary DrawOrder input
+can choose On top. Components, parameters and grips have pick precedence.
+All shape styles, revision clouds, architectural hatches and text borders/fills
+remain in the model. Native handle/style/text editing follows in the next branch;
+the temporary component's old list editor does not edit native objects.
 
-**Text (M=5)**: click for freely growing point text, or drag past the normal drag threshold for wrapping box text. Leftward/upward drags normalize the anchor to the rectangle's top-left; only width is retained, and height grows with content. Both forms have measured layout bounds with padding and can use Stroke and Fill for a box. Text starts with hidden stroke and no fill. **Text > Color** changes glyph colour; **Stroke > Color** changes the box border. Glyphs draw after fill/hatch and border, including with Stroke=None.
+## Compatibility
 
-Text is typed in place: the editor has no border of its own, sits exactly where the text will be drawn, uses the text's font, colour and box fill at the current zoom, and grows with what you type; a thin blue frame marks it. The style bar restyles the text being typed (preset, size, bold, italic, colour, box stroke and fill) without leaving the editor, as do a few Ctrl chords (see Style keys): **Ctrl+B**, **Ctrl+I**, **Ctrl+1**–**6** for the text colour, **Ctrl+Shift+1**–**6** for the box fill, and **Ctrl+.** / **Ctrl+,** for the size. New text also updates the text pen; restyling existing text changes only that text and is recorded with the edit as one undo.
+Native annotations use format 2. Unreadable native payloads survive saving intact
+as dashed orange placeholders; their geometry and movement are disabled. Old
+component-based annotations have no supported migration path.
 
-Enter makes a newline. **Escape**, **Ctrl+Enter**, a click outside, or focus transfer commits once (with a style flyout open, Escape closes the flyout first); ordinary outside clicks continue to their targets. Finishing that way from the **Text** tool also leaves drawing mode (like a design app returning to selection), so the next click selects or drags; press **D D N** for the next text. Pan/zoom, right-click and M changes commit but keep the tool. Pan/zoom commits at the first viewport change and closes the editor. Undo/redo, document switching, owner removal or lost editing eligibility abort the buffer. New blank text is discarded without undo; clearing existing text deletes it with one undo; changed text records once and unchanged text records nothing. Outside drawing mode, double-click text (also inside groups), or choose **Text > Edit text…**, to edit. Clipboard, Ctrl+A, local undo, Delete/Backspace, Ctrl+Backspace/Ctrl+Delete word deletion, arrows and IME stay in the editor; DD/tool keys are inactive there. Changing M while editing commits the buffer and keeps drawing enabled with the new tool. Editing layout may differ slightly from the canvas display layout.
-
-Text presets use clean sans Segoe UI (system message font family fallback), in **canvas units**: **Title 48 semibold**, **Subtitle 28 regular**, **Body 16 regular**. Title uses Segoe UI Semibold when available, otherwise Bold. Line height is 1.3 em and box padding is 0.4 em; box width includes that padding. Size presets are 0.5/0.75/1/1.5/2/3/4x, with finite stored multipliers in (0.1,20]. Choosing a preset resets size to 1, Bold on for Title/off otherwise, and Italic off, retaining all colours and box styling. Size/preset changes widen narrow boxes enough to keep text visible. Explicit newlines and trailing spaces are retained; trailing spaces do not force a wrap or widen point text. Long words break by character. Below 3 projected pixels per em, grey bars replace glyphs without changing bounds. Selection, window/crossing and group bounds use the same cached layout. Text interiors pick even without a box; DrawOrder 0 still picks only the box edge. The single selected right-edge handle changes width and converts point text to box text, retaining its anchor and ignoring Shift snapping.
-
-**Drawing > Pen > Text** controls the default Style/Size/Bold/Italic/Color. The text pen has its own box Stroke/Fill settings while Text is selected and is separate from the geometric pen, so returning to Line keeps its visible stroke. Use selection style for drawing copies a uniform text selection into the text pen. Both pens are session-only.
-
-### Style bar
-
-The bar at the bottom centre of the canvas appears while drawing, while typing text, and while annotations are selected. It styles whatever is current: the pen for the next shape (also in the middle of a polyline, curve or frame draft, which redraws in the new style), the text being typed, or the selection (one undo per change). Clicking it never takes keyboard focus, so a draft or a text edit continues.
-
-- **Tools** (while drawing): Line, Polyline, Frame, Curve, Freehand, Text. Disabled while M is wired.
-- **Stroke**: colour (six inks, component colour, None, recent, Custom…), thickness 0.5–5x, line type and revision cloud (closed shapes and text boxes). The flyout stays open so colour, thickness, line type and cloud can be set in one visit.
-- **Fill** (closed shapes and text boxes): colour (six soft fills, None, the six inks, recent, Custom…), opacity, hatch. Choosing a hatch on an unfilled shape gives it ink lines.
-- **Text** (Text tool, text being typed, selected text): Title/Subtitle/Body, size down/up or the size list, **B**, **I**, glyph colour.
-
-The palette is deliberately small: six inks for strokes and text (**Ink**, **Grey**, **Red**, **Amber**, **Green**, **Blue**) and a soft fill to go under each (**White**, **Soft grey**, **Soft red**, **Soft amber**, **Soft green**, **Soft blue**), so any ink reads on any fill. A hatch is drawn in the fill colour, which is why the Fill flyout also lists the inks. Anything else is **Custom…**; the last five custom colours stay on offer.
-
-A flyout closes on Escape, a press on the canvas, or its own single-choice items. Narrow canvases drop the tool buttons first, then the preset name. The context menus keep every command, including the ones the bar does not show (smoothing, hatch background, grouping, order).
-
-### Style keys
-
-The keyboard is laid out like the bar: each row of keys is one property, and a key's place in its row is the choice at that place in the flyout. Press them on their own with the canvas focused and no mouse button held, while drawing or while annotations are selected. They act on what the bar shows: the pen or the selection.
-
-| Row | Shapes | Only text (Text tool, selected text) | With **Shift**: the fill |
-| --- | --- | --- | --- |
-| **1 2 3 4 5 6** | Stroke colour: Ink, Grey, Red, Amber, Green, Blue | Text colour | Fill colour: White and the five soft fills |
-| **0** | Component colour | Component colour | No fill |
-| **Q W E R T** (**Y U**) | Thickness 0.5, 1, 2, 3, 5x | Size 0.5, 0.75, 1, 1.5, 2, 3, 4x | Opacity 10, 25, 50, 75, 100% |
-| **A S D F G** (**H J K L ; '**) | Line type: Solid, Dash, Dot, Dash-dot, Dash-dot-dot; then **H J K L** revision cloud Off, Small, Medium, Large | **A** Title, **S** Subtitle, **D** Body, **F** bold, **G** italic | Hatch: **A** solid, then the ten patterns in flyout order |
-| **Z X C V B N** | Tool, while drawing: Line, Polyline, Frame, Curve, Freehand, Text | | |
-
-While a text is being typed, plain keys are text, so only the usual chords remain: **Ctrl+1**–**6** text colour (**Ctrl+0** component colour), **Ctrl+Shift+1**–**6** box fill (**Ctrl+Shift+0** none), **Ctrl+B**, **Ctrl+I**, and **Ctrl+,** / **Ctrl+.** for a smaller / larger size.
-
-The flyouts are the legend: a digit on each keyed swatch and the key cap under each thickness, line type, size, opacity and hatch; tooltips name the key, and the hint line lists the rows for the current tool and reports each change (for example "Thickness 2x"). A key with nothing to act on stays Grasshopper's: a position past the end of its row, fill keys with the Line tool, opacity without a fill. With shapes and text selected together the rows restyle the strokes and the texts stay borderless; a text's own box border is set on the bar. A hidden stroke comes back with the colour, thickness or line type chosen. Each key press on a selection is one undo. The rows never use Ctrl or Alt on the canvas, so undo, copy, paste, Grasshopper's shortcuts and AltGr characters are untouched. Keys are matched by their letter: on a layout other than QWERTY the rows follow the letters.
-
-**D** is also the first half of **D D**. While drawing it picks Dot (or Body) at once. With annotations selected outside drawing mode it waits for the double-press time: a second **D** enters drawing mode instead, and any other key, a mouse button or a changed selection cancels it.
-
-**Double-click the canvas to exit drawing mode.** Open polylines and curves finish once; incomplete placements are cancelled. The next click selects normally. Escape remains a fallback: it cancels the current draft first; another press exits drawing mode. Completed shapes remain. The pen survives completion, cancellation, and exit/re-entry; only pen choices or **Reset pen to component defaults** change it. Drawing creates canvas annotations, with no outputs or Rhino model geometry.
-
-## Inputs (stable order)
-
-| Input | Default | Meaning |
-| --- | --- | --- |
-| Active (A) | true | Enable annotation editing and double-D activation. Inactive annotations still display. |
-| Show (S) | true | Display annotations. Hiding cancels drawing. Locking the component also hides its annotations. |
-| DrawMode (M) | 0 | 0 Line, 1 Polyline, 2 Frame, 3 Curve, 4 Freehand, 5 Text. Changing mode cancels an unfinished shape. |
-| Color (C) | Black | Default annotation color; shapes can override it. |
-| Thickness (T) | 8 | Base width in canvas units, clamped to 0.1-1000. Effective base times multiplier is capped at 1000. Non-finite input uses 8. |
-| LineType (L) | 0 | 0 Solid, 1 Dash, 2 Dot, 3 DashDot, 4 DashDotDot. |
-| DrawOrder (O) | 1 | 0 below wires/components (Groups channel); 1 above (Overlay). Previews and handles always use Overlay. |
-
-Out-of-range mode, order, dash, or thickness inputs produce runtime warnings and safe values. Stroke widths scale with canvas zoom; handle sizes and picking tolerance stay approximately constant in screen pixels.
-
-## Editing and menus
-
-Click an unselected annotation to replace the selection. Press an already-selected body to preserve and move the entire mixed selection: annotations across owners and selected native GH objects. **Shift-click** adds, **Ctrl-click** removes without dragging the removed shape, and **Shift+Ctrl-click** toggles. Selected handles edit that annotation's geometry. A plain click on a previously unselected native GH object clears annotation selection; pressing an already-selected native object preserves it.
-
-Empty-canvas selection uses GH's own selection rectangle: left-to-right **Window** requires the entire stroke inside; right-to-left **Crossing** includes strokes intersecting the rectangle, including closing edges and curve extrema. At release, Shift adds, Ctrl removes, and other modifier combinations replace. A plain empty-canvas click clears selection. **Ctrl+A** (GH Select All) also selects readable annotations and **Ctrl+D** (GH Deselect All) also clears them; GH still runs its own command, and **Ctrl+Shift+A** (GH Grow Selection) is untouched. Pressing a native grip, slider, toggle or other control that does not change GH's selection keeps the annotation selection; a press that replaces GH's selection replaces it too. **Delete** (or Backspace outside a draft) removes a mixed selection in one undo record. Text editing retains native handling.
-
-Drag an annotation body or a selected native object to move the mixed selection. Selected native groups expand to their non-group descendants. Annotations entirely inside a selected native group's bounds at press also move, even when unselected, in either DrawOrder channel. This uses the same whole-shape test as Window selection, including stroke width and text bounds; blob/hull outlines are approximated by their bounding rectangle. Nested groups are covered by the selected outer group's bounds. Annotation groups move as whole units; partly-inside shapes stay put. The selected and contained sets are combined once without changing annotation selection. Contained unreadable shapes (including annotation groups with unreadable children) stay put; selected unreadable shapes block annotation movement with the existing warning. Shift constrains whole-selection movement horizontally/vertically. Shift snaps endpoint and polyline/curve vertex edits to 45 degrees relative to their anchor; frames retain their starting aspect. Annotation-led moves use press snapshots and record only on a changed release. **Escape, focus loss, capture loss, or document switching reverts the gesture and records nothing.** A native drag without selected or contained annotations is left entirely to GH. Polyline/curve drafts survive focus loss and other mouse buttons between clicks; switching documents cancels them. A click or a drag returning to its starting geometry creates no annotation undo record. Undo/redo clears transient annotation selection.
-
-Native-led dragging follows snapping, Shift constraints and auto-pan. One undo restores the mixed move; if GH cannot record it, annotations return to their start. **Alt copy mode copies only native objects; selected and contained annotations return to their start.**
-
-Grasshopper's **Alt+arrow** nudges in Rhino 8 also move selected annotations. Unselected annotations inside a selected native group's bounds follow only when **all of its non-group descendants are selected**; containment is evaluated before each move. A group selected on its own does not nudge in GH: select its contents too (for example, window-select the whole group) to nudge them along with inside annotations. Selecting a group plus an outside component, or only part of its contents with a crossing window, does not move unselected annotations inside that group. Annotation undo actions join GH's nudge record, including same-direction key repeats, so one undo/redo restores the combined move. Repeats are observed across controls in the same editor window. Follow requires a matching nudge pivot record and an actual uniform non-zero native translation; no native movement means no annotation movement. If GH reuses a nudge record after changing the native selection, annotation follow is withheld because that record belongs to different native targets. Follow is also withheld when undo/redo exposes an earlier nudge record and GH reuses it (including Undo then Redo, or undoing a later edit); nudging in a different direction starts a fresh record and resumes follow. **Align/Distribute leave annotations in place.**
-
-**Right-click a shape** for **Stroke > Color / Thickness / Line type / None**. None hides the stroke; toggle it again to restore it. Thickness presets remain 0.5x/1x/2x/3x/5x. Color includes named swatches, five session recent colors, Custom…, and Use component color.
-
-**Revision cloud** (**Stroke > Revision cloud**: Off / Small / Medium / Large) turns the outline of a frame, closed polyline/curve (including freehand) or text box into outward 150° scallops 24 / 48 / 96 canvas units long. It is a stroke style, not a separate shape: handles stay on the real vertices and editing them re-flows the scallops. Straight edges are subdivided per edge so every corner is a cusp; curves are sampled along their perimeter. Stroke, dash, fill, hatch clipping, picking and window/crossing selection follow the scallops, while GH group follow uses the real vertices. Choosing a size for shapes whose border is hidden (text boxes by default) shows the border. Not available for lines or open polylines.
-
-**Fill** applies to text boxes, frames and closed polylines/curves (including freehand). Choose None, a color, Opacity (10/25/50/75/100%), Hatch, Hatch scale (0.5x/1x/2x/4x), and Hatch background. With Hatch=None the color is a solid fill; otherwise it is hatch ink over the optional background. Color alpha is multiplied by opacity. Fill=None turns off the entire fill layer while retaining dormant hatch settings. Background is ignored for solid fill. Patterns are Diagonal (ANSI31), CrossHatch, Concrete, Earth, Insulation, Brick, Grid, Dots, Horizontal and Vertical. Patterns use canvas units and canvas-origin phase, independent of zoom, with a 0.75-unit ink width; only visible bounds are generated and extreme primitive counts use a solid-ink fallback. Fill never inherits component color.
-
-Style commands visit selected leaves across owners in one undo transaction, preserve nested group styles, and skip unchanged values. Mixed selections fill only eligible closed/text leaves; checks reflect that subset. **Use selection style for drawing** copies the complete uniform stroke/fill/hatch tuple and is disabled if any field is mixed. Selection styling otherwise leaves the pen alone. **Drawing > Pen** has Stroke, Fill and Smoothing; pen fill is disabled for Line and applies on completion when a shape is closed or is text. A completed shape with no effective paint is discarded with a brief notice and no undo record.
-
-A visible fill makes the whole interior pickable, including gaps between hatch marks; native-object priority is unchanged. Crossing selection also catches a rectangle wholly inside a filled region. **Exception — backdrops:** a component drawing below wires and components (DrawOrder 0) picks filled shapes by their outline only, so GH window selection, clicks and drags over a filled backdrop reach the canvas. Very fine hatches (cells under 3 screen pixels) paint as a light tint of the hatch colour; dense views render through a cached tile so paint cost stays bounded. Hidden stroke width does not enlarge window-selection bounds. Fully invisible shapes remain pickable only near the boundary, and have a thin dashed ghost when selected, hovered, or owned by the active drawing component. Selection outlines always follow the shared boundary, including self-intersecting curves (winding fill rule).
-
-The same menu provides Bring to front / Send to back (within each owner, preserving relative order), Group / Ungroup, Duplicate, and Delete. Cross-owner grouping is disabled with an explanation. Groups remain pure containers, retaining each child's styles. Grouping uses the highest selected slot after removing the children: `[A,B,C,D]`, grouping A+C gives `[B,Group(A,C),D]`. Ungroup selects the restored children alongside other selected shapes. Duplicate offsets copies by 30 canvas units and assigns new shape GUIDs. Unreadable records block geometry movement and duplication atomically across affected annotation owners.
-
-Right-drag on an annotation still pans; Ctrl+right-drag zooms. A contextual click changes selection only at release (Shift adds). In drawing mode, right-click empty canvas for Tool, Pen, Reset pen, and Exit drawing mode. The component menu groups **Drawing**, **Selection**, Select all annotations, Select unreadable annotation records, and Clear all under one **HopperDraw** submenu. Its mnemonic avoids the native Grasshopper siblings.
-
-Every HopperDraw menu command has an underlined mnemonic: after right-clicking, press its letter to open or activate it without Alt. Each menu level has unique letters, including disabled commands. Tool items open with the first free letter of their name (L/P/R/C/F/T) and show their canvas key (Z/X/C/V/B/N) beside it; recent colours use 1-5. Menu letters take precedence while a context menu or dropdown is open. Keyboard cues are rendered locally without changing Windows preferences or installing global shortcuts.
-
-Drawing uses a thin crosshair with a centre gap, a light outline, an explicit centre hotspot and a small tool glyph outside the targeting area. Cursor bitmaps scale to 32/48/64 pixels at 100/150/200% DPI; Text mode uses an I-beam over existing text. The bottom-centre style bar shows a stroke sample, a fill/hatch square, and a slashed none indicator for hidden stroke or no fill. It scales with DPI and sheds its tool buttons, then the preset name, on narrow canvases. Notices use the same fade as action hints. The hint timer stops when feedback is static, including during a held draft/editor, and restarts for fading hints or notices.
-
-Cursors identify drawing, movable bodies, and handles. Selected strokes have a light halo and dashed green outline without changing their stored colors. Outside drawing mode, text double-clicks open the editor; other annotation double-clicks outside drawing mode suppress GH search and leave geometry unchanged. Components, parameters and grips retain hit priority over annotation bodies; selected annotation handles take priority over native objects. A GH group's interior counts as empty canvas, so annotations inside groups can be picked, edited and drawn there; only a group's edge band (12 canvas units, 20 at the top) is native. HopperDraw changes the cursor only over its own targets and in drawing mode, never over GH's own wires, grips or controls. Overlay annotations precede Groups-channel annotations, then later owners and later shapes win.
-
-Multiple components retain separate shape lists and selections; all eligible owners participate in editing. Double-D chooses the selected editable HopperDraw, then one with an annotation selection, then the first eligible owner. The drawing owner retains its drawing session. Read-only, inactive, hidden, and locked owners cannot capture input. Plain D remains reserved only while activation is eligible; text controls, native shortcuts, focus changes, and document switches interrupt activation.
-
-Canvas-only shape edits and undo do not request a solution; tool input changes and native deletion may solve normally. Undo history does not survive reopening. Windows is the supported input path; macOS uses the reduced fallback described in [macOS (preview)](#macos-preview). Editing yields conservatively in aborted documents and at the cluster icon corner.
-
-## macOS (preview)
-
-From 0.3.4-beta, Yak also publishes a **mac** distribution (portable .NET 7 build, loaded by Rhino 8 for Mac on .NET 7 and .NET 8). The Windows distribution is packaged exactly as before. The Mac preview has **not yet been verified in Rhino for Mac**. Please report what works and what doesn't.
-
-On macOS, HopperDraw skips its Windows-only input layer (native keyboard routing, in-place text editor, style bar, custom cursors) and uses the older managed canvas events instead:
-
-- **Works (expected):** loading and saving annotations in .gh/.ghx files (same format v1 as Windows), displaying every shape type including text, freehand and groups, **D twice** to enter drawing mode, **Line, Polyline, Frame and Curve** drawing (Enter or double-click finishes an open polyline/curve, Escape cancels the draft and then exits, Shift snaps lines to 45 degrees), picking, window selection, dragging shapes and handles, and pen/style changes through the component menus.
-- **Not available yet:** the **Freehand** and **Text** tools (choosing them draws nothing), in-place text editing, the bottom style bar, Z/X/C/V/B/N tool keys and style key rows, menu mnemonics without Alt, custom drawing cursors, closing a polyline/curve by clicking its first point, Ctrl+A/Ctrl+D annotation selection, and annotations following GH group drags.
-
-Files move freely between Windows and Mac. Text and freehand drawn on Windows display on Mac and survive re-saving.
-
-## File format and recovery
-
-This release uses annotation **format v1** and version **0.3.5-beta**. Shape GUIDs survive save/load and undo; copies receive fresh IDs. Groups, text and freehand retain their own fields. Pens and smoothing are session-only. No legacy reader is provided: files from 0.1.6 and earlier are unsupported, and files saved by this version must not be re-saved with HopperDraw <=0.1.6.
-
-Unknown optional data survives edits, duplication, undo and re-save. Invalid/unknown records stay opaque in their original slots and produce persistent warnings; readable neighbours remain usable. Opaque descendants block geometry movement/duplication atomically. Ungroup if necessary, then **Select unreadable annotation records > Delete** to remove them; Delete and Clear all are undoable. An unsupported major format or damaged list retains the entire annotation payload read-only. Open it with a compatible version to resolve it. A missing annotation chunk loads an empty editable component with a one-time pre-v1 notice.
-
-Missing new optional style/text fields use silent defaults; missing older style fields report diagnostics. Component diagnostics persist until a successful read or Clear all; undo restores them. Present invalid types, enums, non-finite values or required geometry/text stay opaque, without guessing geometry at the origin. Text newlines normalize in memory, and positive stored narrow boxes display with enough content space to remain visible.
-
-Interpretation limits are depth 32, 20,000 shapes, 200,000 points, finite coordinates within +/-10,000,000, and 100,000 text characters/10,000 display lines per shape. Box widths must be positive, at most 1,000,000, and fit within the coordinate limit. Full valid text remains stored when the display-line budget is reached. These limits bound interpretation; unknown raw data is retained.
+Windows drawing is supported. Mac drawing is unavailable in this stage; native
+objects can still display, select, move and group through Grasshopper (live Mac
+verification pending). Align/Distribute is not supported.
 
 ## Development
 
-Use Windows, Git, a .NET SDK supporting the declared targets, and the .NET Framework 4.8 runtime for the console tests. NuGet supplies the pinned Rhino/Grasshopper reference assemblies. The assembly/project name remains `hopperborder`; component and assembly GUIDs and all seven parameter slots remain unchanged.
-
-```powershell
-pwsh -NoProfile -File scripts/install-hooks.ps1
-pwsh -NoProfile -File scripts/verify.ps1 -Quick
-pwsh -NoProfile -File scripts/verify.ps1 -Full
-```
-
-Quick builds `net8.0-windows` Debug and runs two test projects: Serialization (9 archive/model/bitmap/interaction guardrails using GH assemblies) and ShortcutRouting (5 native WinForms keyboard guardrails). Full builds Release for all four target frameworks, then runs both projects. Both check the manifest version. Tests compile real plugin sources and are included in `hopperborder.slnx`.
-
-The installer sets `core.hooksPath` to `.githooks`. Pre-commit verifies the staged snapshot with Quick; pre-push runs Full on each distinct outgoing commit tip. Working-tree changes cannot hide snapshot failures. The hooks use the shared NuGet cache and leave the index/worktree intact. There is no hosted CI.
-
-Implementation lives in the component/session files, `Shapes` (models and v1 serialization), and `Utilities` (canvas input, transactions, layout, menus and feedback). Tests compile the real sources; the unsupported fallback event path remains in `HopperDraw.cs`.
-
-Run the [live Rhino checklist](docs/live-test-checklist.md) before release. Headless tests cover archive/model/bitmap/input regressions, not host undo-server dispatch, native selection event ordering, DPI behavior, or actual .gh/.ghx document integration. Build success for all targets is not a claim of live Mac support; see [macOS (preview)](#macos-preview).
-
-Package a release with `pwsh -NoProfile -File scripts/pack-yak.ps1`. It runs `verify.ps1 -Full`, then writes `hopperdraw-<version>-rh8_0-win.yak` (net48, net7.0-windows and net8.0-windows builds in the `net48`, `net7.0` and `net8.0` folders) and `hopperdraw-<version>-rh8_0-mac.yak` (portable net7.0 build) to `artifacts/yak`. Push each with `yak push`.
+`pwsh -NoProfile -File scripts/verify.ps1 -Quick` builds the current Windows target
+and runs the essential tests. `-Full` builds every target in Release. Hooks verify
+the staged tree. There is no hosted CI. See [live checks](docs/live-test-checklist.md).

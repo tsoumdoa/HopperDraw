@@ -10,11 +10,11 @@ using Rhino.Geometry;
 
 namespace hopperdraw
 {
-    /// <summary>Version 1: dedicated chunks, strict geometry, optional styles, lossless opaque recovery.</summary>
+    /// <summary>Version 2: dedicated chunks, strict geometry, optional styles, lossless opaque recovery.</summary>
     internal static class ShapeSerializer
     {
         // Major version only: breaking changes bump this. Additive unknown keys are retained.
-        internal const int CurrentFormat = 1;
+        internal const int CurrentFormat = 2;
         internal const int MaxDepth = 32, MaxShapes = 20000, MaxPoints = 200000;
 
         // Use an explicit stack even for opaque trees: corrupt nesting must not overflow our stack.

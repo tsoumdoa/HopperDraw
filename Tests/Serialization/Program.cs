@@ -147,6 +147,7 @@ internal static class Program
             }
         });
         GuardrailTests.Run();
+        NativeShapeTests.Run();
         return Finish();
     }
     private static int Finish()

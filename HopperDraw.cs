@@ -1,4 +1,4 @@
-using Grasshopper;
+﻿using Grasshopper;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Attributes;
 using Grasshopper.Kernel.Parameters;
@@ -74,7 +74,7 @@ namespace hopperdraw
         public Color BorderColor { get; set; } = Color.Black;
         private float _validatedThickness = 8f;
         public float LineThickness { get => _validatedThickness; set => _validatedThickness = StyleValidation.Width(value); }
-        public int DrawOrder { get; set; } = 1;
+        public int DrawOrder { get; set; } = 0;
         public bool Visible { get; set; } = true;
 
         public List<int> SelectedShapeIndices { get; set; } = new List<int>();
@@ -121,7 +121,7 @@ namespace hopperdraw
             pManager.AddColourParameter("Color", "C", "Default annotation color. Use the component menu for per-shape color overrides", GH_ParamAccess.item, Color.Black);
             pManager.AddNumberParameter("Thickness", "T", "Base annotation thickness (0.1-1000 canvas units, default 8). Effective width is capped at 1000; use the menu for per-shape multipliers", GH_ParamAccess.item, 8.0);
             pManager.AddIntegerParameter("LineType", "L", "Annotation line type: 0=Solid, 1=Dash, 2=Dot, 3=DashDot, 4=DashDotDot. Use the component menu for per-shape line type", GH_ParamAccess.item, 0);
-            pManager.AddIntegerParameter("DrawOrder", "O", "Annotation order: 0=Below wires and components, 1=Above (default). Editing handles and previews stay on top", GH_ParamAccess.item, 1);
+            pManager.AddIntegerParameter("DrawOrder", "O", "Annotation order: 0=Behind wires (default), 1=On top. Editing handles and previews stay on top", GH_ParamAccess.item, 0);
         }
 
         protected override void AfterSolveInstance()
@@ -178,7 +178,7 @@ namespace hopperdraw
             int lineType = 0;
             DA.GetData(5, ref lineType);
 
-            int drawOrder = 1;
+            int drawOrder = 0;
             DA.GetData(6, ref drawOrder);
 
             drawMode = ValidateRange("DrawMode", drawMode, 0, DrawingTool.Maximum);
@@ -556,7 +556,7 @@ namespace hopperdraw
         private bool IsOverGrasshopperObject(Point3d point)
         {
             // Group interiors are empty canvas for annotations; components, grips and group edges are native.
-            return CanvasAnnotationController.OverNative(_canvas?.Document, point.ToPointF());
+            return CanvasAnnotationController.OverNative(_canvas?.Document, point.ToPointF(), drawing: _drawingModeEnabled);
         }
 
         internal sealed class DrawingCanvasValidator : GH_CanvasValidator
@@ -688,8 +688,7 @@ namespace hopperdraw
                     lineShape.ThicknessMultiplier = _currentThicknessMultiplier;
                     lineShape.OverrideColor = _pendingColorOverride;
                     lineShape.LineType = _currentLineType;
-                    if (!RecordShapeUndo("Create annotation")) return;
-                    Shapes.Add(lineShape);
+                    CompleteDraft(lineShape);
                     MarkDocumentModified();
                     _isDrawing = false;
                     // The session pen is sticky until explicitly reset.
@@ -730,8 +729,7 @@ namespace hopperdraw
                     polyShape.ThicknessMultiplier = _currentThicknessMultiplier;
                     polyShape.OverrideColor = _pendingColorOverride;
                     polyShape.LineType = _currentLineType;
-                    if (!RecordShapeUndo("Create annotation")) return;
-                    Shapes.Add(polyShape);
+                    CompleteDraft(polyShape);
                     MarkDocumentModified();
                     _currentPoints.Clear();
                     _isDrawing = false;
@@ -764,8 +762,7 @@ namespace hopperdraw
                     curveShape.ThicknessMultiplier = _currentThicknessMultiplier;
                     curveShape.OverrideColor = _pendingColorOverride;
                     curveShape.LineType = _currentLineType;
-                    if (!RecordShapeUndo("Create annotation")) return;
-                    Shapes.Add(curveShape);
+                    CompleteDraft(curveShape);
                     MarkDocumentModified();
                     _currentPoints.Clear();
                     _isDrawing = false;
@@ -922,8 +919,7 @@ namespace hopperdraw
             frameShape.ThicknessMultiplier = _currentThicknessMultiplier;
             frameShape.OverrideColor = _pendingColorOverride;
             frameShape.LineType = _currentLineType;
-            if (!RecordShapeUndo("Create frame")) return;
-            Shapes.Add(frameShape);
+            CompleteDraft(frameShape);
             MarkDocumentModified();
             // The session pen is sticky until explicitly reset.
             RequestCanvasRedraw();
@@ -1116,14 +1112,13 @@ namespace hopperdraw
             {
                 if (_isDrawing && _currentPoints.Count >= 2 && (_drawMode == 1 || _drawMode == 3))
                 {
-                    if (!RecordShapeUndo("Create annotation")) return;
                     if (_drawMode == 1)
                     {
                         var polyShape = new PolylineShape(new List<Point3d>(_currentPoints), false);
                         polyShape.ThicknessMultiplier = _currentThicknessMultiplier;
                         polyShape.OverrideColor = _pendingColorOverride;
                         polyShape.LineType = _currentLineType;
-                        Shapes.Add(polyShape);
+                        CompleteDraft(polyShape);
                     }
                     else if (_drawMode == 3)
                     {
@@ -1131,7 +1126,7 @@ namespace hopperdraw
                         curveShape.ThicknessMultiplier = _currentThicknessMultiplier;
                         curveShape.OverrideColor = _pendingColorOverride;
                         curveShape.LineType = _currentLineType;
-                        Shapes.Add(curveShape);
+                        CompleteDraft(curveShape);
                     }
                     MarkDocumentModified();
                     _currentPoints.Clear();
