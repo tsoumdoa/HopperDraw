@@ -105,7 +105,7 @@ namespace hopperdraw
         {
             if (Held || mode==4 || mode==5 || Points.Count < 2) return null;
             DrawShape shape = mode == 0 ? (closed || Points.Count>2 ? (DrawShape)new PolylineShape(Points.ToList(),closed) : new LineShape(Points[0], Points.Last())) :
-                mode == 2 ? Frame(Points[0], Points.Last()) : new CurveShape(Points.ToList(), closed);
+                mode == 2 ? (DrawShape)Frame(Points[0], Points.Last()) : new CurveShape(Points.ToList(), closed);
             Cancel(); return shape;
         }
         internal DrawShape Preview(int mode, Point3d p, bool shift)
