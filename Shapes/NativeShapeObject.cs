@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -44,6 +44,7 @@ namespace hopperdraw
         public override void CreateAttributes() => m_attributes = new NativeShapeAttributes(this);
 
         private GH_LooseChunk _opaquePayload;
+        private GH_LooseChunk _payloadExtensions, _shapeListExtensions;
         internal bool IsOpaque => _opaquePayload != null;
         internal string Diagnostic { get; private set; }
         internal static event Action<NativeShapeObject> SelectionChanged;
@@ -87,11 +88,12 @@ namespace hopperdraw
             if (IsOpaque) ShapeSerializer.CopyChunk(_opaquePayload, payload);
             else
             {
-                payload.SetInt32("FormatVersion", 2);
+                if (_payloadExtensions != null) ShapeSerializer.CopyChunk(_payloadExtensions, payload);
+                payload.SetInt32("FormatVersion", ShapeSerializer.CurrentFormat);
                 payload.SetBoolean("OnTop", OnTop);
                 payload.SetInt32("BaseColor", BaseColor.ToArgb());
                 payload.SetSingle("BaseWidth", BaseWidth);
-                ShapeSerializer.WriteShapeList(payload, "Shape", new[] { _shape });
+                ShapeSerializer.WriteShapeList(payload, "Shape", new[] { _shape }, _shapeListExtensions);
             }
             return base.Write(writer);
         }
@@ -102,13 +104,16 @@ namespace hopperdraw
             var payload = reader.FindChunk("Annotation");
             _opaquePayload = null;
             Diagnostic = null;
+            Description = "Canvas annotation";
+            _payloadExtensions = _shapeListExtensions = null;
             try
             {
-                if (payload == null || payload.GetInt32("FormatVersion") != 2)
+                if (payload == null || payload.GetInt32("FormatVersion") != ShapeSerializer.CurrentFormat)
                     throw new FormatException("Unsupported native annotation format.");
-                var shapes = ShapeSerializer.ReadShapeList(payload, "Shape", out var diagnostics);
+                var shapes = ShapeSerializer.ReadShapeList(payload, "Shape", out var diagnostics, out _shapeListExtensions);
                 if (shapes.Count != 1 || diagnostics.Count != 0 || shapes[0] is DrawShapeGroup || shapes[0] is OpaqueShape || shapes[0].LoadDiagnostics.Count != 0)
                     throw new FormatException("Unreadable native shape or style.");
+                _payloadExtensions = ShapeSerializer.Residual(payload, new[] { "FormatVersion", "OnTop", "BaseColor", "BaseWidth" }, "Shape");
                 OnTop = payload.GetBoolean("OnTop");
                 BaseColor = Color.FromArgb(payload.GetInt32("BaseColor"));
                 BaseWidth = StyleValidation.Width(payload.GetSingle("BaseWidth"));
@@ -119,7 +124,6 @@ namespace hopperdraw
                 // Preserve the whole subtree, including unknown envelope fields. Identity stays GH's.
                 _opaquePayload = ShapeSerializer.Capture(payload);
                 Diagnostic = "Unreadable annotation; geometry and movement are disabled. " + ex.Message;
-                Description = Diagnostic;
                 Attributes.ExpireLayout(); Attributes.PerformLayout();
             }
             return true;
@@ -192,13 +196,21 @@ namespace hopperdraw
                  a.HasInputGrip && GeometryUtilities.Distance(point, a.InputGrip) < 12 ||
                  a.HasOutputGrip && GeometryUtilities.Distance(point, a.OutputGrip) < 12));
 
-        public override bool IsPickRegion(PointF point) => Hit(point);
-        public override bool IsMenuRegion(PointF point) => Hit(point);
+        public override bool IsPickRegion(PointF point)
+        {
+            try { return Hit(point); }
+            catch (Exception) { return false; }
+        }
+        public override bool IsMenuRegion(PointF point) => IsPickRegion(point);
         public override bool IsPickRegion(RectangleF box, GH_PickBox method)
         {
-            PerformLayout();
-            if (Owner.IsOpaque) return method == GH_PickBox.Window ? box.Contains(Bounds) : box.IntersectsWith(Bounds);
-            return AnnotationGeometry.InRectangle(Owner.Shape, box, method == GH_PickBox.Crossing, Owner.BaseWidth, Owner.OnTop);
+            try
+            {
+                PerformLayout();
+                if (Owner.IsOpaque) return method == GH_PickBox.Window ? box.Contains(Bounds) : box.IntersectsWith(Bounds);
+                return AnnotationGeometry.InRectangle(Owner.Shape, box, method == GH_PickBox.Crossing, Owner.BaseWidth, Owner.OnTop);
+            }
+            catch (Exception) { return false; }
         }
 
         protected override void Render(GH_Canvas canvas, Graphics graphics, GH_CanvasChannel channel) =>
@@ -211,7 +223,7 @@ namespace hopperdraw
             if (Owner.IsOpaque)
             {
                 if (channel == GH_CanvasChannel.Overlay)
-                    using (var marker = new Pen(Color.DarkOrange, 2 * _scale) { DashStyle = DashStyle.Dash })
+                    using (var marker = new Pen(Selected ? Color.ForestGreen : Color.DarkOrange, 2 * _scale) { DashStyle = DashStyle.Dash })
                         graphics.DrawRectangle(marker, Bounds.X, Bounds.Y, Bounds.Width, Bounds.Height);
                 return;
             }

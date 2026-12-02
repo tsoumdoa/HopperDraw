@@ -1,4 +1,4 @@
-using Grasshopper;
+﻿using Grasshopper;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Attributes;
 using Grasshopper.Kernel.Parameters;
@@ -556,7 +556,7 @@ namespace hopperdraw
         private bool IsOverGrasshopperObject(Point3d point)
         {
             // Group interiors are empty canvas for annotations; components, grips and group edges are native.
-            return CanvasAnnotationController.OverNative(_canvas?.Document, point.ToPointF());
+            return CanvasAnnotationController.OverNative(_canvas?.Document, point.ToPointF(), drawing: _drawingModeEnabled);
         }
 
         internal sealed class DrawingCanvasValidator : GH_CanvasValidator
@@ -1112,14 +1112,13 @@ namespace hopperdraw
             {
                 if (_isDrawing && _currentPoints.Count >= 2 && (_drawMode == 1 || _drawMode == 3))
                 {
-                    if (!RecordShapeUndo("Create annotation")) return;
                     if (_drawMode == 1)
                     {
                         var polyShape = new PolylineShape(new List<Point3d>(_currentPoints), false);
                         polyShape.ThicknessMultiplier = _currentThicknessMultiplier;
                         polyShape.OverrideColor = _pendingColorOverride;
                         polyShape.LineType = _currentLineType;
-                        Shapes.Add(polyShape);
+                        CompleteDraft(polyShape);
                     }
                     else if (_drawMode == 3)
                     {
@@ -1127,7 +1126,7 @@ namespace hopperdraw
                         curveShape.ThicknessMultiplier = _currentThicknessMultiplier;
                         curveShape.OverrideColor = _pendingColorOverride;
                         curveShape.LineType = _currentLineType;
-                        Shapes.Add(curveShape);
+                        CompleteDraft(curveShape);
                     }
                     MarkDocumentModified();
                     _currentPoints.Clear();

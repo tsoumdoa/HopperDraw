@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -236,9 +236,12 @@ internal static class NativeShapeTests
                 var owner=new HopperDraw(); document.AddObject(owner,false);
                 foreach(var model in new DrawShape[] { Frame(), new LineShape(new Point3d(0,0,0),new Point3d(100,0,0)),
                     new PolylineShape(new[] { new Point3d(0,0,0),new Point3d(100,50,0) }.ToList()),
-                    new CurveShape(new[] { new Point3d(0,0,0),new Point3d(100,0,0) }.ToList()) })
+                    new CurveShape(new[] { new Point3d(0,0,0),new Point3d(100,0,0) }.ToList()),
+                    new TextShape { Text="Native" }, FreehandStroke.Process(Enumerable.Range(0,60).Select(i=>new Point3d(i*3,100+10*Math.Sin(i*.15),0)).ToList(),1,SmoothingLevel.Medium,1) })
                 {
+                    int undoCount = document.UndoServer.UndoCount;
                     owner.CompleteDraft(model);
+                    Program.Check(document.UndoServer.UndoCount == undoCount + 1, "creation must record exactly one undo");
                     var native=document.Objects.OfType<NativeShapeObject>().Last();
                     Program.Check(owner.Shapes.Count==0 && native.Attributes.Selected && !native.OnTop,"creation routing/selection/layer failed");
                     document.UndoServer.PerformUndo(); Program.Check(!document.Objects.Contains(native),"add undo failed");
@@ -252,12 +255,32 @@ internal static class NativeShapeTests
                 new PolylineShape(new[] { new Point3d(0,0,0), new Point3d(100,50,0) }.ToList()),
                 new CurveShape(new[] { new Point3d(0,0,0), new Point3d(100,0,0) }.ToList()), new TextShape { Text="Native" } })
             {
-                var obj = Native(model); var undo = new NativeShapeUndoAction(obj); string before = Program.Fingerprint(obj.Shape);
+                var obj = Native(model);
+                obj.Attributes.Pivot = new PointF(70, 90); obj.Attributes.ExpireLayout(); obj.Attributes.PerformLayout();
+                var undo = new NativeShapeUndoAction(obj); string before = Program.Fingerprint(obj.Shape);
                 var edit = ShapeEditUndoAction.CloneForSnapshot(obj.Shape); edit.OverrideColor = Color.Red; obj.ReplaceShape(edit);
-                string after = Program.Fingerprint(obj.Shape); undo.Swap(obj); Program.Check(Program.Fingerprint(obj.Shape)==before,"edit undo failed");
+                string after = Program.Fingerprint(obj.Shape);
+                var editedPoint = obj.Shape.GetPoints()[0]; var pivot = obj.Attributes.Pivot;
+                obj.Attributes.Pivot = new PointF(pivot.X + 25, pivot.Y + 10); obj.Attributes.ExpireLayout(); obj.Attributes.PerformLayout();
+                Program.Check(Math.Abs(obj.Shape.GetPoints()[0].X - editedPoint.X - 25) < .001, "edit restored stale geometry after movement");
+                obj.Attributes.Pivot = pivot; obj.Attributes.ExpireLayout(); obj.Attributes.PerformLayout();
+                undo.Swap(obj); Program.Check(Program.Fingerprint(obj.Shape)==before,"edit undo failed");
                 undo.Swap(obj); Program.Check(Program.Fingerprint(obj.Shape)==after,"edit redo failed");
                 Program.Check(!undo.ExpiresSolution && !obj.OnTop,"undo/default layer");
             }
+        });
+        Program.Test("readable native payload retains additive envelope and list fields and clears old diagnostics", () =>
+        {
+            var raw = new GH_LooseChunk("Root"); Native().Write(raw);
+            var payload = (GH_IWriter)raw.FindChunk("Annotation");
+            payload.SetString("FutureItem", "envelope"); payload.CreateChunk("FutureChunk").SetInt32("Value", 12);
+            ((GH_IWriter)raw.FindChunk("Annotation").FindChunk("Shape")).SetString("FutureList", "list");
+            var loaded = new NativeShapeObject(); loaded.Description = "Old read error";
+            Program.Check(loaded.Read(raw) && !loaded.IsOpaque && loaded.Diagnostic == null && loaded.Description == "Canvas annotation", "read diagnostics stale");
+            var saved = new GH_LooseChunk("Saved"); loaded.Write(saved);
+            var result = saved.FindChunk("Annotation");
+            Program.Check(result.GetString("FutureItem") == "envelope" && result.FindChunk("FutureChunk").GetInt32("Value") == 12 &&
+                result.FindChunk("Shape").GetString("FutureList") == "list", "additive fields lost");
         });
         Program.Test("opaque native payload retains unknown envelope and blocks movement", () =>
         {
@@ -270,7 +293,7 @@ internal static class NativeShapeTests
             var saved=new GH_LooseChunk("Saved"); loaded.Write(saved);
             Program.Check(ShapeSerializer.Capture(saved.FindChunk("Annotation")).Serialize_Xml()==ShapeSerializer.Capture(raw.FindChunk("Annotation")).Serialize_Xml(),"opaque subtree changed");
         });
-        Program.Test("horizontal and smoothed freehand point/window/crossing selection feeds GH group IDs", () =>
+        Program.Test("horizontal and smoothed freehand point/window/crossing pick regions", () =>
         {
             foreach(var model in new[] { new CurveShape(new[] { new Point3d(20,100,0),new Point3d(220,100,0) }.ToList()),
                 FreehandStroke.Process(Enumerable.Range(0,60).Select(i=>new Point3d(20+i*3,100+10*Math.Sin(i*.15),0)).ToList(),1,SmoothingLevel.Medium,1) })
@@ -281,11 +304,7 @@ internal static class NativeShapeTests
                 foreach(bool selected in new[] { attr.IsPickRegion(model.GetPoints()[0]),attr.IsPickRegion(box,GH_PickBox.Window),
                     attr.IsPickRegion(new RectangleF(80,70,30,60),GH_PickBox.Crossing) })
                 {
-                    attr.Selected=selected; var group=new GH_Group();
-                    // Exact Ctrl+G criterion in GH_DocumentEditor.MnuGroupSelectionClick: no shape/type filter.
-                    if(attr.Selected) group.AddObject(obj.InstanceGuid);
-                    Console.WriteLine("TRACE before Ctrl+G selected="+attr.Selected+" ObjectIDs="+string.Join(",",group.ObjectIDs));
-                    Program.Check(group.ObjectIDs.Contains(obj.InstanceGuid),"freehand selection omitted from group");
+                    Program.Check(selected, "freehand pick region missed");
                 }
             }
         });

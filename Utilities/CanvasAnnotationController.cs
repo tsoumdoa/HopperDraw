@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
@@ -547,8 +547,12 @@ namespace hopperdraw
         internal (HopperDraw owner, int shape, int handle) Hit(PointF p, bool handles) => AnnotationPicking.Hit(Owners,p,handles);
         // Components, parameters and grips are native. A GH_Group picks its whole filled outline, but annotations are
         // routinely drawn inside groups, so a group interior is empty canvas and only its edge band is native.
-        internal static bool OverObject(GH_Document doc, PointF p) => doc?.RelevantObjectAtPoint(p, NativeFilter) != null;
-        internal static bool OverNative(GH_Document doc, PointF p) => doc != null && (OverObject(doc, p) || OverGroupEdge(doc, p));
+        internal static bool OverObject(GH_Document doc, PointF p, bool drawing = false)
+        {
+            var hit = doc?.RelevantObjectAtPoint(p, NativeFilter);
+            return hit != null && !(drawing && hit.Object is NativeShapeObject);
+        }
+        internal static bool OverNative(GH_Document doc, PointF p, bool drawing = false) => doc != null && (OverObject(doc, p, drawing) || OverGroupEdge(doc, p));
         internal static bool OverGroupEdge(GH_Document doc, PointF p)
         {
             foreach (var group in doc.Objects.OfType<GH_Group>())
@@ -602,7 +606,7 @@ namespace hopperdraw
                 var hit = Hit(p,true);
                 if (hit.owner == null && !OverNative(_canvas.Document,p)) hit = Hit(p,false);
                 var drawing = DrawingOwner;
-                if (hit.owner == null && (drawing == null || OverNative(_canvas.Document,p)))
+                if (hit.owner == null && (drawing == null || OverNative(_canvas.Document,p, drawing:true)))
                 {
                     // GH owns this press. Snapshot its selection: if GH replaces it, annotations are replaced too.
                     if (e.Button == MouseButtons.Left) _prePress = SelectedTopLevel();
@@ -854,7 +858,7 @@ namespace hopperdraw
                 var p = _canvas.Viewport.UnprojectPoint(e.Location);
                 if (drawing != null)
                 {
-                    if (!OverNative(_canvas.Document,p))
+                    if (!OverNative(_canvas.Document,p, drawing:true))
                     {
                         var textHit=drawing.DrawMode==5 ? Hit(p,false) : default;
                         bool text=textHit.owner!=null && ContainsTextAt(textHit.owner.Shapes[textHit.shape],p);
