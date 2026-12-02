@@ -28,18 +28,22 @@ namespace hopperdraw
         public override GH_Exposure Exposure => GH_Exposure.hidden;
 
         // Public empty constructor is required by GH's compiled-object loader.
-        public NativeShapeObject() : base("HopperDraw annotation", "NativeShape", "Canvas annotation", "Params", "Util")
+        public NativeShapeObject() : this(false) { }
+
+        private NativeShapeObject(bool deferLayout) : base("HopperDraw annotation", "NativeShape", "Canvas annotation", "Params", "Util")
         {
             CreateAttributes();
-            SetShape(new FrameShape(), PointF.Empty);
+            SetShape(new FrameShape(), PointF.Empty, deferLayout);
         }
 
-        internal NativeShapeObject(DrawShape shape, Color baseColor, float baseWidth, bool onTop = false) : this()
+        internal NativeShapeObject(DrawShape shape, Color baseColor, float baseWidth, bool onTop = false, bool deferLayout = false) : this(deferLayout)
         {
             if (!shape.OverrideColor.HasValue && baseColor.ToArgb() != Color.Black.ToArgb()) shape.OverrideColor = baseColor;
             shape.ThicknessMultiplier *= StyleValidation.Width(baseWidth) / 8;
             OnTop = onTop;
-            SetShape(shape, shape.LayoutBounds.Location);
+            // Import can run on Mac without font measurement or a GDI graphics context.
+            var pivot = shape is TextShape text ? new PointF((float)text.Anchor.X, (float)text.Anchor.Y) : shape.LayoutBounds.Location;
+            SetShape(shape, pivot, deferLayout);
         }
 
         public override bool AppendMenuItems(ToolStripDropDown menu)
@@ -84,15 +88,16 @@ namespace hopperdraw
             NotifySelection(this);
         }
 
-        private void SetShape(DrawShape shape, PointF pivot)
+        private void SetShape(DrawShape shape, PointF pivot, bool deferLayout = false)
         {
             if (shape == null || shape is OpaqueShape)
                 throw new ArgumentException("A native annotation needs one readable, non-group shape.", nameof(shape));
             _reference = ShapeSnapshot.Clone(shape);
+            _shape = ShapeSnapshot.Clone(shape);
             _referencePivot = pivot;
             Attributes.Pivot = pivot;
             Attributes.ExpireLayout();
-            Attributes.PerformLayout();
+            if (!deferLayout) Attributes.PerformLayout();
         }
 
         internal void LayoutShape(PointF pivot)

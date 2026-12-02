@@ -11,9 +11,11 @@
     <Compile Include="../../AnnotationPriority.cs" Link="AnnotationPriority.cs" />
     <Compile Include="../../Enums/*.cs" Link="Enums/%(Filename)%(Extension)" />
     <Compile Include="../../Shapes/*.cs" Link="Shapes/%(Filename)%(Extension)" />
+    <Compile Include="../../Legacy/*.cs" Link="Legacy/%(Filename)%(Extension)" />
     <Compile Include="../../Utilities/*.cs" Link="Utilities/%(Filename)%(Extension)" />
     <PackageReference Include="Grasshopper" Version="8.0.23304.9001" />
     <!-- Grasshopper's GUI resources need this outside Rhino (attributes render test). -->
     <PackageReference Include="System.Resources.Extensions" Version="4.6.0" />
+    <None Update="Fixtures/*.xml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
