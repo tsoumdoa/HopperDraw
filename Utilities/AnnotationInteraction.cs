@@ -126,7 +126,13 @@ namespace hopperdraw
         internal void Cancel(bool restore = true)
         {
             if(_done) return; _done=true; StopPan();
-            if(_object!=null) _object.ReplaceShape(_before, false); else if(!Context) _session.Draft.Cancel();
+            if(_object!=null)
+            {
+                // Ignore stale gestures after undo, deletion, or a switch to another document.
+                if(restore && ReferenceEquals(m_canvas.Document,_document) && (_document==null || ReferenceEquals(_object.OnPingDocument(),_document)))
+                    _object.ReplaceShape(_before, false);
+            }
+            else if(!Context) _session.Draft.Cancel();
         }
         private void StopPan() { if(_autoPan) { m_canvas.StopAutoPan(); _autoPan=false; } }
         public override void Destroy()

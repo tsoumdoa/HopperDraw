@@ -51,6 +51,11 @@ internal static class GuardrailTests
                 interaction.RespondToMouseMove(canvas,new GH_CanvasMouseEvent(canvas.Viewport,new MouseEventArgs(MouseButtons.Left,1,40,80,0)));
                 Program.Check(Program.Fingerprint(obj.Shape)!=before,"handle did not edit"); interaction.Cancel(); canvas.ActiveInteraction=null;
                 Program.Check(Program.Fingerprint(obj.Shape)==before,"cancel did not restore");
+                var abandoned=new AnnotationInteraction(controller,canvas,press,obj,0);
+                abandoned.RespondToMouseMove(canvas,new GH_CanvasMouseEvent(canvas.Viewport,new MouseEventArgs(MouseButtons.Left,1,70,90,0)));
+                string current=Program.Fingerprint(obj.Shape); abandoned.Cancel(false);
+                Program.Check(Program.Fingerprint(obj.Shape)==current,"undo/deletion cancellation restored stale geometry");
+                obj.ReplaceShape(new LineShape(new Point3d(20,20,0),new Point3d(200,20,0)),false);
                 Program.Check(!AnnotationCommands.Apply(new[]{obj},"noop",s=>{}),"noop recorded");
                 Program.Check(AnnotationCommands.Apply(new[]{obj},"style",s=>s.OverrideColor=Color.Red),"style not applied");
                 Program.Check(obj.Shape.OverrideColor==Color.Red,"style bypassed replace"); controller.Dispose();
