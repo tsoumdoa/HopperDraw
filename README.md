@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+  <img src="docs/images/logo.svg" alt="HopperDraw logo: a hand-drawn box with a red arrow" width="72">
+</picture>
+
 # HopperDraw
 
 Canvas annotations for Grasshopper in Rhino 8. Version 0.3.5-beta.
