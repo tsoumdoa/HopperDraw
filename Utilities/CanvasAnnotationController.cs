@@ -512,7 +512,7 @@ namespace hopperdraw
         private void SelectionChanged(NativeShapeObject obj) { if(ReferenceEquals(obj.OnPingDocument(),_canvas.Document)) QueueBar(); }
         private void ObjectsChanged(object sender, GH_DocObjectEventArgs e)
         {
-            Lost(false);
+            Lost();
             if(_text!=null && !_text.IsNew && !_canvas.Document.Objects.OfType<NativeShapeObject>().Any(o=>o.Shape.PersistentId==_text.TargetId)) EndText(false);
             QueueBar();
         }
