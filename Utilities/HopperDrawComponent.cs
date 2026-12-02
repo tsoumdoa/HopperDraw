@@ -10,13 +10,18 @@ namespace hopperdraw
     public sealed class HopperDrawComponent : GH_Component
     {
         public static readonly Guid TypeId = new Guid("9a4f78bf-e17c-4911-91b5-ae3be0b93ef6");
-        private GH_Document _document;
+        private readonly AnnotationDocumentBinding<GH_Document> _observation;
+        internal GH_Document ObservedDocument => _observation.Document;
+        private GH_Document _document => ObservedDocument;
         private AnnotationRefreshQueue _refresh;
         private readonly HashSet<NativeShapeObject> _annotations = new HashSet<NativeShapeObject>();
 
         public HopperDrawComponent() : base("Hopper Draw", "Hopper Draw",
             "Place this component to enable drawing. Press D D on the canvas to draw; Esc returns to Select, then closes the strip.", "Params", "Util")
-        { Message = "D D to draw"; IconDisplayMode = GH_IconDisplayMode.name; }
+        {
+            Message = "D D to draw"; IconDisplayMode = GH_IconDisplayMode.name;
+            _observation = new AnnotationDocumentBinding<GH_Document>(StartObservingAnnotations, StopObservingAnnotations);
+        }
         public override Guid ComponentGuid => TypeId;
         protected override void RegisterInputParams(GH_InputParamManager p) { }
         protected override void RegisterOutputParams(GH_OutputParamManager p)
@@ -34,6 +39,12 @@ namespace hopperdraw
             // before any canvas exists; Context.Open refreshes the completed read.
             DrawingGate.Observe(document)?.Refresh();
         }
+        public override void MovedBetweenDocuments(GH_Document oldDocument, GH_Document newDocument)
+        {
+            base.MovedBetweenDocuments(oldDocument, newDocument);
+            ObserveAnnotations(newDocument);
+            DrawingGate.Observe(newDocument)?.Refresh();
+        }
         public override bool Read(GH_IO.Serialization.GH_IReader reader)
         {
             // 0.4.1 wrote no parameter chunks. Let GH read the original zero-parameter
@@ -49,8 +60,11 @@ namespace hopperdraw
                 foreach (var output in outputs) Params.RegisterOutputParam(output);
                 if (legacy) Params.OnParametersChanged();
             }
-            NickName = "Hopper Draw";
-            IconDisplayMode = GH_IconDisplayMode.name;
+            if (legacy)
+            {
+                if (NickName == "HD") NickName = "Hopper Draw";
+                IconDisplayMode = GH_IconDisplayMode.name;
+            }
             _refresh?.Request();
             // Undo can restore Locked directly without raising ObjectChanged.
             DrawingGate.Observe(OnPingDocument())?.Refresh();
@@ -58,14 +72,14 @@ namespace hopperdraw
         }
         public override void RemovedFromDocument(GH_Document document)
         {
-            ObserveAnnotations(null);
+            _observation.Unbind(document);
             base.RemovedFromDocument(document);
         }
 
         public override void DocumentContextChanged(GH_Document document, GH_DocumentContext context)
         {
             base.DocumentContextChanged(document, context);
-            if (context == GH_DocumentContext.Close) ObserveAnnotations(null);
+            if (context == GH_DocumentContext.Close) _observation.Unbind(document);
             else if (context == GH_DocumentContext.Open || context == GH_DocumentContext.Loaded)
             {
                 ObserveAnnotations(document);
@@ -75,29 +89,41 @@ namespace hopperdraw
             }
         }
 
-        private void ObserveAnnotations(GH_Document document)
+        private void ObserveAnnotations(GH_Document document) => _observation.Bind(document);
+
+        private void StopObservingAnnotations(GH_Document document)
         {
-            if (ReferenceEquals(document, _document)) return;
-            if (_document != null)
-            {
-                _document.ObjectsAdded -= AnnotationsAdded;
-                _document.ObjectsDeleted -= AnnotationsDeleted;
-                _document.UndoStateChanged -= AnnotationUndoChanged;
-            }
+            document.ObjectsAdded -= AnnotationsAdded;
+            document.ObjectsDeleted -= AnnotationsDeleted;
+            document.UndoStateChanged -= AnnotationUndoChanged;
             foreach (var annotation in _annotations) annotation.ObjectChanged -= AnnotationChanged;
             _annotations.Clear();
             _refresh?.Dispose();
             _refresh = null;
-            _document = document;
-            if (document == null) return;
+        }
+
+        private void StartObservingAnnotations(GH_Document document)
+        {
             _refresh = new AnnotationRefreshQueue(
-                callback => document.ScheduleSolution(20, d => callback()),
                 () =>
                 {
-                    // Normally GH invokes schedules before solving; also guard against
-                    // another plugin manually starting a nested solution mid-process.
+                    // Dispose sets Close directly without a context notification.
+                    if (document.Context == GH_DocumentContext.Close) { ObserveAnnotations(null); return null; }
+                    return AnnotationStatistics.Compute(document.Objects.OfType<NativeShapeObject>());
+                },
+                () =>
+                {
+                    // A UI timer can tick during a nested message loop. Never expire
+                    // objects mid-solution.
                     if (document.SolutionState == GH_ProcessStep.Process) _refresh?.Request();
-                    else ExpireSolution(false);
+                    else
+                    {
+                        ExpireSolution(false);
+                        // Mark outputs stale even with the solver disabled. GH solves
+                        // expired objects when enabled again; no schedule callback or
+                        // pending bit is left waiting on a disabled/disposed document.
+                        if (GH_Document.EnableSolutions && document.Enabled) document.ScheduleSolution(1);
+                    }
                 });
             SynchronizeAnnotations();
             document.ObjectsAdded += AnnotationsAdded;
@@ -151,6 +177,7 @@ namespace hopperdraw
             da.SetDataList(1, stats.Shapes);
             da.SetDataList(2, stats.Text);
             da.SetDataList(3, stats.Layers);
+            _refresh?.SetOutputs(stats);
             UpdateRemarks();
         }
         internal void UpdateRemarks()

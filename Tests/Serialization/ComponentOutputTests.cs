@@ -72,28 +72,120 @@ internal static class ComponentOutputTests
                 Program.Check(saved.ExtractObject(again, "Component") && saved.MessageCount(false, true, true) == 0 && again.Params.Output.Count == 4, "upgraded reread");
             }
         });
-        Program.Test("annotation mutation notifications cover text/style, layer, geometry movement and read", () =>
+        Program.Test("current XML/binary archives and undo reads preserve custom nickname and icon mode", () =>
+        {
+            foreach (bool binary in new[] { false, true })
+            {
+                var original = new HopperDrawComponent { NickName = "My annotations", IconDisplayMode = GH_IconDisplayMode.icon };
+                original.CreateAttributes();
+                var archive = new GH_Archive(); Program.Check(archive.AppendObject(original, "Component"), "current write");
+                var read = new GH_Archive(); Program.Check(binary ? read.Deserialize_Binary(archive.Serialize_Binary()) : read.Deserialize_Xml(archive.Serialize_Xml()), "current parse");
+                var copy = new HopperDrawComponent(); copy.CreateAttributes();
+                Program.Check(read.ExtractObject(copy, "Component"), "current read");
+                Program.Check(copy.NickName == original.NickName && copy.IconDisplayMode == original.IconDisplayMode, "custom display lost on load");
+                copy.NickName = "Changed"; copy.IconDisplayMode = GH_IconDisplayMode.name;
+                Program.Check(read.ExtractObject(copy, "Component") && copy.NickName == original.NickName && copy.IconDisplayMode == original.IconDisplayMode, "undo display lost");
+            }
+        });
+        Program.Test("annotation notifications cover edits and reads but exclude pivot-only movement", () =>
         {
             var annotation = Native(new TextShape { Text = "Before" }); int changes = 0;
             annotation.ObjectChanged += (sender, args) => changes++;
             var edit = (TextShape)ShapeSnapshot.Clone(annotation.Shape); edit.Text = "After"; edit.Bold = true;
             annotation.ReplaceShape(edit); Program.Check(changes > 0, "replace silent");
             int before = changes; annotation.OnTop = true; Program.Check(changes > before, "layer silent");
-            before = changes; annotation.Attributes.Pivot = new PointF(40, 50); Program.Check(changes > before, "move silent");
+            before = changes; annotation.Attributes.Pivot = new PointF(40, 50); Program.Check(changes == before, "pivot movement requested an output refresh");
             var raw = new GH_LooseChunk("Object"); annotation.Write(raw);
             before = changes; Program.Check(annotation.Read(raw) && changes > before, "read/undo silent");
             Program.Check(AnnotationStatistics.Compute(new[] { annotation }).Text.Single() == "After", "edited text stale");
         });
-        Program.Test("2,000 annotation refresh requests schedule one deferred expiration and disposal cancels callbacks", () =>
+        Program.Test("2,000 annotation refresh requests defer once, compare outputs, and cancel on disposal", () =>
         {
-            int schedules = 0, expires = 0; Action callback = null;
-            var queue = new AnnotationRefreshQueue(action => { schedules++; callback = action; }, () => expires++);
+            int schedules = 0, expires = 0, computes = 0, cancels = 0; Action callback = null;
+            var annotations = new[] { Native(new TextShape { Text = "Before" }) };
+            var queue = new AnnotationRefreshQueue(() => { computes++; return AnnotationStatistics.Compute(annotations); },
+                () => expires++, action => { schedules++; callback = action; }, () => cancels++);
+            queue.SetOutputs(AnnotationStatistics.Compute(annotations));
             for (int i = 0; i < 2000; i++) queue.Request();
             Program.Check(schedules == 1 && expires == 0, "burst expired immediately or queued repeatedly");
-            callback(); Program.Check(expires == 1, "scheduled expiration missing");
+            callback(); Program.Check(expires == 0 && computes == 1, "identical statistics expired outputs");
+            annotations[0].ReplaceShape(new TextShape { Text = "After" });
             queue.Request(); Program.Check(schedules == 2, "later edit not scheduled");
+            callback(); Program.Check(expires == 1, "changed statistics did not expire outputs");
+            queue.SetOutputs(AnnotationStatistics.Compute(annotations));
+            annotations[0].ReplaceShape(new TextShape { Text = "After", Bold = true });
+            queue.Request(); callback(); Program.Check(expires == 1, "style-only change expired identical outputs");
+            queue.Request();
             queue.Dispose(); callback(); queue.Request();
-            Program.Check(expires == 1 && schedules == 2, "removed component retained refresh");
+            Program.Check(expires == 1 && schedules == 4 && cancels == 1, "removed component retained refresh");
+        });
+        Program.Test("statistics comparison detects count, kind, text order and layer changes", () =>
+        {
+            var text = Native(new TextShape { Text = "One" });
+            var other = Native(new TextShape { Text = "Two" });
+            var baseline = AnnotationStatistics.Compute(new[] { text, other });
+            Program.Check(!baseline.SameOutputs(AnnotationStatistics.Compute(new[] { text })), "count change missed");
+            Program.Check(!baseline.SameOutputs(AnnotationStatistics.Compute(new[] { text, Native(new FrameShape()) })), "kind change missed");
+            Program.Check(!baseline.SameOutputs(AnnotationStatistics.Compute(new[] { other, text })), "text order change missed");
+            text.OnTop = true;
+            Program.Check(!baseline.SameOutputs(AnnotationStatistics.Compute(new[] { text, other })), "layer change missed");
+        });
+        Program.Test("document rebind unobserves old events, cancels pending work and accepts new requests", () =>
+        {
+            var oldDocument = new object(); var newDocument = new object();
+            int observes = 0, unobserves = 0, cancels = 0, expires = 0;
+            Action oldCallback = null, newCallback = null;
+            AnnotationRefreshQueue queue = null;
+            var binding = new AnnotationDocumentBinding<object>(document =>
+            {
+                observes++;
+                queue = new AnnotationRefreshQueue(() => AnnotationStatistics.Compute(Array.Empty<NativeShapeObject>()),
+                    () => expires++, callback => { if (document == oldDocument) oldCallback = callback; else newCallback = callback; }, () => cancels++);
+                queue.Request();
+            }, document => { unobserves++; queue.Dispose(); queue = null; });
+            binding.Bind(oldDocument); binding.Bind(oldDocument);
+            Program.Check(observes == 1 && unobserves == 0, "same-document binding duplicated subscriptions");
+            binding.Bind(newDocument);
+            Program.Check(binding.Document == newDocument && observes == 2 && unobserves == 1 && cancels == 1, "old observation/queue not reset");
+            binding.Unbind(oldDocument);
+            Program.Check(binding.Document == newDocument && unobserves == 1, "late temporary-document close detached real document");
+            oldCallback(); Program.Check(expires == 0, "stale old-document callback expired new document");
+            newCallback(); Program.Check(expires == 1, "new document queue jammed after rebind");
+            queue.Request(); binding.Bind(null); newCallback();
+            Program.Check(binding.Document == null && unobserves == 2 && cancels == 2 && expires == 1, "closed document retained pending work");
+        });
+        Program.Test("disabled-solver edits remain stale until outputs are written after re-enable", () =>
+        {
+            var annotations = new[] { Native(new TextShape { Text = "Before" }) };
+            int expires = 0; Action callback = null;
+            var queue = new AnnotationRefreshQueue(() => AnnotationStatistics.Compute(annotations), () => expires++, action => callback = action);
+            queue.SetOutputs(AnnotationStatistics.Compute(annotations));
+            annotations[0].ReplaceShape(new TextShape { Text = "While disabled" });
+            queue.Request(); callback(); Program.Check(expires == 1, "disabled edit was not marked stale");
+            // A skipped GH solve must not accept the new statistics as output data.
+            queue.Request(); callback(); Program.Check(expires == 2, "unsolved edit incorrectly accepted as output");
+            queue.SetOutputs(AnnotationStatistics.Compute(annotations));
+            queue.Request(); callback(); Program.Check(expires == 2, "successful re-enabled solve not accepted");
+            queue.Dispose();
+        });
+        Program.Test("failed deferred scheduling resets the pending flag for the next request", () =>
+        {
+            int attempts = 0, expires = 0; Action callback = null;
+            var queue = new AnnotationRefreshQueue(() => AnnotationStatistics.Compute(Array.Empty<NativeShapeObject>()), () => expires++,
+                action => { if (++attempts == 1) throw new InvalidOperationException("scheduler stopped"); callback = action; });
+            try { queue.Request(); } catch (InvalidOperationException) { }
+            queue.Request(); callback();
+            Program.Check(attempts == 2 && expires == 1, "failed schedule jammed the queue");
+            queue.Dispose();
+        });
+        Program.Test("discovering a closed document during the deferred check safely cancels refresh", () =>
+        {
+            int expires = 0, cancels = 0; Action callback = null;
+            AnnotationRefreshQueue queue = null;
+            queue = new AnnotationRefreshQueue(() => { queue.Dispose(); return null; }, () => expires++,
+                action => callback = action, () => cancels++);
+            queue.Request(); callback(); queue.Request(); callback();
+            Program.Check(expires == 0 && cancels == 1, "closed-document check expired or retained its queue");
         });
 
         if (!NativeShapeTests.DocumentAvailable())
@@ -110,21 +202,46 @@ internal static class ComponentOutputTests
                 document.NewSolution(false, GH_SolutionMode.Silent);
                 Program.Check(component.Params.Output[0].VolatileData.AllData(true).Single().ToString() == "1", "count not solved");
                 var edit = (TextShape)ShapeSnapshot.Clone(text.Shape); edit.Text = "Two"; text.ReplaceShape(edit);
+                FlushRefresh(component);
                 document.NewSolution(false, GH_SolutionMode.Silent);
                 Program.Check(component.Params.Output[2].VolatileData.AllData(true).Single().ToString() == "Two", "text edit not refreshed");
-                document.RemoveObject(text, false); document.NewSolution(false, GH_SolutionMode.Silent);
+                document.RemoveObject(text, false); FlushRefresh(component); document.NewSolution(false, GH_SolutionMode.Silent);
                 Program.Check(component.Params.Output[0].VolatileData.AllData(true).Single().ToString() == "0", "deletion not refreshed");
                 Program.Check(component.Params.Output[2].VolatileDataCount == 0, "text not cleared");
                 document.RemoveObject(component, false);
-                Program.Check(ObservedDocument(component) == null, "removed observer retained document");
+                Program.Check(component.ObservedDocument == null, "removed observer retained document");
                 document.AddObject(component, false); component.DocumentContextChanged(document, GH_DocumentContext.Close);
-                Program.Check(ObservedDocument(component) == null, "closed observer retained document");
+                Program.Check(component.ObservedDocument == null, "closed observer retained document");
+            }
+        });
+        Program.Test("merging a temporary document rebinds component and refreshes later real-document edits", () =>
+        {
+            using (var destination = new GH_Document())
+            {
+                var temporary = new GH_Document();
+                var component = new HopperDrawComponent(); temporary.AddObject(component, false);
+                Program.Check(component.ObservedDocument == temporary, "temporary document not observed");
+                Program.Check(destination.MergeDocument(temporary), "merge failed");
+                Program.Check(component.ObservedDocument == destination, "merge retained temporary document");
+                component.DocumentContextChanged(temporary, GH_DocumentContext.Close);
+                temporary.Dispose();
+                Program.Check(component.ObservedDocument == destination, "temporary disposal detached destination");
+                var text = Native(new TextShape { Text = "After paste" }); destination.AddObject(text, false);
+                FlushRefresh(component); destination.NewSolution(false, GH_SolutionMode.Silent);
+                Program.Check(component.Params.Output[0].VolatileData.AllData(true).Single().ToString() == "1", "post-paste count stale");
+                text.ReplaceShape(new TextShape { Text = "Later edit" });
+                FlushRefresh(component); destination.NewSolution(false, GH_SolutionMode.Silent);
+                Program.Check(component.Params.Output[2].VolatileData.AllData(true).Single().ToString() == "Later edit", "post-paste text stale");
             }
         });
     }
 
-    private static object ObservedDocument(HopperDrawComponent component) => typeof(HopperDrawComponent)
-        .GetField("_document", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(component);
+    private static void FlushRefresh(HopperDrawComponent component)
+    {
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var queue = (AnnotationRefreshQueue)typeof(HopperDrawComponent).GetField("_refresh", flags).GetValue(component);
+        typeof(AnnotationRefreshQueue).GetMethod("Tick", flags).Invoke(queue, new object[] { null, EventArgs.Empty });
+    }
 
     // The released 0.4.1 contract: GH's standard writer, HD nickname, application
     // icon mode and no inputs/outputs. No new-class writer participates in this fixture.

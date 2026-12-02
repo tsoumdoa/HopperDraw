@@ -11,6 +11,10 @@ namespace hopperdraw
         internal IReadOnlyList<string> Text { get; private set; }
         internal IReadOnlyList<string> Layers { get; private set; }
 
+        internal bool SameOutputs(AnnotationStatistics other) => other != null &&
+            Count == other.Count && Shapes.SequenceEqual(other.Shapes) &&
+            Text.SequenceEqual(other.Text) && Layers.SequenceEqual(other.Layers);
+
         internal static AnnotationStatistics Compute(IEnumerable<NativeShapeObject> annotations)
         {
             var names = new[] { "Rectangle", "Ellipse", "Line", "Polyline", "Curve", "Text", "Unreadable" };

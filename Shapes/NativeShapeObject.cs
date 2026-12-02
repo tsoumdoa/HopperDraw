@@ -182,7 +182,8 @@ namespace hopperdraw
             {
                 if (Owner.IsOpaque || base.Pivot == value) return;
                 base.Pivot = value;
-                Owner.OnObjectChanged("Annotation");
+                // Position does not affect component outputs. GH owns movement/layout;
+                // notifying here would request a statistics refresh on every drag frame.
             }
         }
         public override bool Selected
