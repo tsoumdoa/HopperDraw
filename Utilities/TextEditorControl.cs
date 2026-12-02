@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -16,6 +16,7 @@ namespace hopperdraw
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, string text);
         internal Action Commit;
+        internal Action EscapeCommit;
         // Escape asks this first: true means it closed something of the host's (a style flyout) and the edit stays open.
         internal Func<bool> Dismiss;
         // The style shortcuts (StyleKeys, held with Ctrl here) are offered to the host; true means handled.
@@ -125,7 +126,7 @@ namespace hopperdraw
                 if ((m.LParam.ToInt64() & (1L << 30)) == 0) _dismissed = Dismiss?.Invoke() == true;
                 if (_dismissed) return true;
             }
-            if (!_finishing) { _finishing = true; Commit?.Invoke(); }
+            if (!_finishing) { _finishing = true; if(key==Keys.Escape) (EscapeCommit ?? Commit)?.Invoke(); else Commit?.Invoke(); }
             return true;
         }
         protected override void WndProc(ref Message m)

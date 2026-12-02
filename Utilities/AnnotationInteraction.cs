@@ -23,6 +23,7 @@ namespace hopperdraw
         private readonly GH_CanvasMouseEvent _press;
         private bool Context => _press.Button==MouseButtons.Right;
         private static ContextMenuStrip _lastMenu;
+        private DrawShape _pendingShape;
         internal AnnotationInteraction(CanvasAnnotationController controller,GH_Canvas canvas,GH_CanvasMouseEvent e,NativeShapeObject obj=null,int handle=-1) : base(canvas,e,false)
         {
             _press=e; _controller=controller; _session=controller.Session; _document=canvas.Document; _object=obj; _handle=handle;
@@ -31,7 +32,7 @@ namespace hopperdraw
         public override GH_ObjectResponse RespondToMouseDown(GH_Canvas sender,GH_CanvasMouseEvent e)
         {
             if(_down || _done) return GH_ObjectResponse.Handled; _down=true;
-            if(!Context && _object==null && e.Clicks<2) _session.CompleteDraft(_session.Draft.Down(_session.DrawMode,P(e.CanvasLocation),e.ControlLocation,e.Clicks,Shift,_session.CanvasScale,_session.Smoothing));
+            if(!Context && _object==null && e.Clicks<2) _pendingShape=_session.Draft.Down(_session.DrawMode,P(e.CanvasLocation),e.ControlLocation,e.Clicks,Shift,_session.CanvasScale,_session.Smoothing);
             return GH_ObjectResponse.Handled;
         }
         private static bool Shift => (Control.ModifierKeys & Keys.Shift)!=0;
@@ -87,8 +88,7 @@ namespace hopperdraw
         {
             if(!_done && !Context && _object==null)
             {
-                if(_session.DrawMode==1 || _session.DrawMode==3) _session.CompleteDraft(_session.Draft.Finish(_session.DrawMode,false));
-                _session.ExitDrawing();
+                if(_session.DrawMode==0 || _session.DrawMode==3) _pendingShape=_session.Draft.Finish(_session.DrawMode,false);
             }
             return GH_ObjectResponse.Handled;
         }
@@ -117,9 +117,10 @@ namespace hopperdraw
             }
             else
             {
-                _session.CompleteDraft(_session.Draft.Up(_session.DrawMode,P(e.CanvasLocation),e.ControlLocation,Shift,SystemInformation.DragSize,_session.CanvasScale));
+                var completed=_pendingShape ?? _session.Draft.Up(_session.DrawMode,P(e.CanvasLocation),e.ControlLocation,Shift,SystemInformation.DragSize,_session.CanvasScale);
                 var placement=_session.Draft.TakePlacement();
                 if(placement!=null) { var text=new TextShape(); _session.ApplyPen(text); placement.Fit(text); _controller.PlaceTextAfterRelease(_session,text); }
+                else _session.CompleteDraft(completed);
             }
             sender.Invalidate(); return GH_ObjectResponse.Release;
         }

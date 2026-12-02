@@ -237,14 +237,13 @@ namespace hopperdraw
         }
         internal static void Drawing(ToolStripItemCollection items, DrawingSession owner)
         {
-            var tools = Sub(items, "Tool"); bool wired = false;
+            var tools = Sub(items, "Tool");
             foreach (var tool in DrawingTool.All)
             {
                 int mode = tool.Index;
-                var item = Item(tools.DropDownItems, tool.Name, () => owner.SetTool(mode), !wired, owner.DrawMode == mode);
+                var item = Item(tools.DropDownItems, tool.Name, () => owner.SetTool(mode), true, owner.DrawMode == mode);
                 item.Image = Cached("tool:" + tool.Index, () => ToolGlyph.Bitmap(tool.Index, 16));
                 item.ShortcutKeyDisplayString = tool.Key.ToString();
-                if (wired) item.ToolTipText = "Disconnect the M input to choose a tool here.";
             }
             var pen = Sub(items, "Pen");
             TextMenu(pen.DropDownItems, new[] { owner.TextPen }, (name, change) => { change(owner.TextPen); owner.Redraw(); });
@@ -291,7 +290,7 @@ namespace hopperdraw
             foreach (SmoothingLevel value in Enum.GetValues(typeof(SmoothingLevel)))
                 Item(smoothing.DropDownItems, value.ToString(), () => { owner.Smoothing = value; owner.Redraw(); }, true, owner.Smoothing == value);
             Item(items, "Reset pen", owner.ResetPen);
-            Item(items, "Exit drawing mode", owner.ExitDrawing, owner.DrawingModeEnabled);
+            Item(items, "Select (V)", owner.ExitDrawing);
             AnnotationMenuKeys.Apply(items);
         }
     }

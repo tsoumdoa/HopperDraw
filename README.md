@@ -1,13 +1,28 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+  <img src="docs/images/logo.svg" alt="HopperDraw logo: a hand-drawn box with a red arrow" width="72">
+</picture>
+
 # HopperDraw
 
 Canvas annotations for Grasshopper in Rhino 8. Version 0.3.5-beta.
 
 ## Start drawing
 
-Press **D D** over any document's canvas; no component is needed.
-Choose Line (Z), Polyline (X), Rectangle (C), Curve (V), Pen (B), or Text (N).
-Drag to draw; click to add polyline/curve vertices; Enter finishes. Shift snaps.
-Escape cancels a draft, then exits drawing. Double-click empty canvas exits.
+Press **R and drag** to draw a rectangle. The top strip is always available:
+Select (V), Rectangle (R), Line (L), Curve (C), Pen (P), Text (T), and lock.
+Hide/show it under **View / HopperDraw tool strip**; GH remembers the choice.
+
+Tools return to Select after creating one shape, with the new annotation selected.
+Click lock or press the active tool's key again to keep drawing with it. Escape
+cancels the draft and returns to Select. Shift snaps lines or squares rectangles.
+
+Line: drag for one segment, or click vertices. Enter, double-click or clicking
+the endpoint finishes; clicking the first point closes a three-vertex outline.
+Curve uses clicked vertices. Pen draws while held. Text: click or drag a box,
+then type; Ctrl+Enter commits and Escape cancels. Blank new text creates nothing.
+Double-click on empty canvas opens GH search, except when finishing an open
+multi-point Line/Curve draft.
 
 Each annotation is a native Grasshopper object, selected on creation. GH handles
 selection, body dragging, nudge, Delete, grouping, clusters and copy/paste.
@@ -17,10 +32,10 @@ in the annotation's context menu. Components, parameters and grips win picks.
 
 Select annotations to edit their vertices/endpoints or text-width handles.
 Double-click a text outline or choose **Edit text** from its context menu.
-The bottom style bar, context menus and number/Q/A style rows edit selected
-annotations; selected GH groups are not expanded into style targets. While
-drawing they edit the session pen. **Use selection style for drawing** copies
-an agreed selection style. Pens are session-only; defaults are black and 8 units.
+The bottom style bar and context menus edit selected annotations; selected GH
+groups are not expanded into style targets. While a tool is active they edit its
+session pen. **Use selection style for drawing** copies an agreed selection style. Number keys 1-6 / 0 set stroke or text color; Shift
+sets fill. Pens are session-only; defaults are black and 8 units.
 Styles include architectural hatches, revision clouds and text borders/fills.
 Each change has one GH undo record; cancelled handles restore the original.
 Custom front/back commands were removed because GH arrangement has no undo.

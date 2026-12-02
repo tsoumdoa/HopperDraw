@@ -52,7 +52,7 @@ namespace hopperdraw
             if (!owner.Eligible || !ReferenceEquals(owner.OnPingDocument(), _canvas.Document)) return;
             if (!isNew) { shape = _canvas.Document.Objects.OfType<NativeShapeObject>().Select(o => o.Shape).OfType<TextShape>().FirstOrDefault(t => t.PersistentId == shape.PersistentId); if (shape == null) return; }
             DrawingOwner?.Draft.Cancel();
-            _hook?.Reset(); owner.ResetTextKeys();
+
             var session = new TextEditSession(owner, _canvas.Document, shape, isNew);
             var font = TextLayoutService.Font(shape, (float)_canvas.Viewport.Zoom);
             TextEditorControl editor = null;
@@ -67,6 +67,7 @@ namespace hopperdraw
                 _text = session;
                 if (!isNew) ShapeRenderer.EditingText.Add(session.TargetId);
                 editor.Commit = () => EndText(true, true);
+                editor.EscapeCommit = () => { EndText(true,true); Session.ExitDrawing(); };
                 editor.Dismiss = DismissFlyout;
                 editor.Format = FormatKey;
                 editor.Updating = EditorUpdating;
@@ -76,7 +77,7 @@ namespace hopperdraw
                 _canvas.Controls.Add(editor);
                 // The handle now exists: line count and wrapping are the control's own.
                 LayoutEditor();
-                editor.BringToFront(); _bar.Raise(); editor.Focus(); editor.SelectAll();
+                _bar.Raise(); editor.BringToFront(); editor.Focus(); editor.SelectAll();
                 _canvas.BeginInvoke(new Action(() => { if (ReferenceEquals(_editor, editor) && !editor.IsDisposed && !editor.ContainsFocus) editor.Focus(); }));
                 Application.AddMessageFilter(this);
                 FeedbackChanged(); _canvas.Invalidate();
@@ -214,8 +215,7 @@ namespace hopperdraw
             if (result != null) Notice(result);
             SyncBar(); return true;
         }
-        // The key rows of the canvas, for the pen while drawing and for selected annotations. Keys with nothing
-        // to act on (a position past the end of its row, fill on a line) are left to Grasshopper.
+        // The number palette targets the current pen or directly selected annotations.
         private bool RunStyleKey(Keys data)
         {
             if (!StyleKeys.Match(data, false, out var key)) return false;
@@ -223,22 +223,6 @@ namespace hopperdraw
             if (result == null) return false;
             Notice(result); SyncBar(); _canvas.Invalidate();
             return true;
-        }
-        // D is on the line-type row and is also the first half of D D. While drawing D D has nothing left to
-        // do and D acts at once. With annotations selected outside drawing mode, the press is left to the
-        // gesture and D acts once the double-press window has passed without a second D, provided nothing
-        // else has happened in between: no other key, no mouse button, the same selection.
-        private readonly DelayedAction _deferredKey = new DelayedAction();
-        private void DeferStyleKey(Keys data)
-        {
-            if (BarState() == null) return;
-            int signature = BarSignature();
-            _deferredKey.Arm(SystemInformation.DoubleClickTime + 30, () =>
-            {
-                if (_canvas.IsDisposed || !_canvas.Focused || _text != null || DrawingOwner != null || Control.MouseButtons != MouseButtons.None ||
-                    Control.ModifierKeys != Keys.None || CanvasDrawingShortcut.MenuActive || _canvas.ActiveInteraction != null || BarSignature() != signature) return;
-                RunStyleKey(data);
-            });
         }
         // Escape closes an open flyout first. The same press also arrives through the host's Escape route.
         private bool DismissFlyout()
@@ -261,8 +245,7 @@ namespace hopperdraw
             if (target == null || target.Shapes.Length == 0) return null;
             return new StyleBarState
             {
-                Target = target, Tool = drawing?.DrawMode ?? -1, SetTool = drawing == null ? (Action<int>)null : drawing.SetTool,
-                ToolsLocked = false, Typing = _text != null
+                Target = target, Typing = _text != null
             };
         }
         // Everything that decides which bar is shown. Style values are not included: every style change goes
@@ -299,7 +282,7 @@ namespace hopperdraw
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine("DrawingSession style bar skipped: " + ex); }
         }
-        private void CanvasResized(object sender, EventArgs e) => QueueBar();
+        private void CanvasResized(object sender, EventArgs e) { QueueBar(); _tools?.Sync(); }
         // The custom colour dialog takes focus and clicks; neither may end the text being styled.
         private void StyleModal(bool open)
         {
@@ -311,7 +294,7 @@ namespace hopperdraw
         { if (e.Operation == GH_UndoOperation.Undo || e.Operation == GH_UndoOperation.Redo) { Lost(false); _textEpoch++; EndText(false); Session.Draft.Cancel(); QueueBar(); } }
         // finished: the user ended this text (Esc, Ctrl+Enter, left click outside, focus left). Like the text tool in
         // design apps, that also leaves the Text tool, so the next click selects/drags instead of placing more text.
-        // Viewport changes, right-click, M changes, aborts and starting another edit keep drawing mode.
+        // Committing completes the tool; Escape commits text and explicitly returns to Select.
         private void EndText(bool commit, bool finished = false)
         {
             if (_text == null || _endingText) return;
@@ -340,13 +323,12 @@ namespace hopperdraw
                     if (hadFocus) RestoreCanvasFocus();
                     if (!_canvas.IsDisposed && _canvas.IsHandleCreated) _canvas.BeginInvoke(new Action(() => { var font = editor.Font; editor.Dispose(); font.Dispose(); }));
                     else { var font = editor.Font; editor.Dispose(); font.Dispose(); }
-                    _hook?.Reset(); session.Owner.ResetTextKeys(); FeedbackChanged(); _canvas.Invalidate();
+                    FeedbackChanged(); _canvas.Invalidate();
                 }
             }
             finally { _endingText = false; }
-            if (commit && finished && ExitsAfterText(DrawingOwner)) { DrawingOwner.ExitDrawing(); FeedbackChanged(); }
+            if (finished || commit) Session.Finished();
         }
-        internal static bool ExitsAfterText(DrawingSession drawing) => drawing != null && drawing.DrawingModeEnabled && drawing.DrawMode == 5;
         internal static string EditorText(string model) => TextShape.NormalizeNewlines(model).Replace("\n", "\r\n");
         public bool PreFilterMessage(ref Message m)
         {
@@ -369,7 +351,7 @@ namespace hopperdraw
         // Explicit state changes (tool, mode, DPI, editor) refresh hints and the stationary-pointer cursor.
         internal void FeedbackChanged()
         {
-            UpdateHints(); QueueBar();
+            UpdateHints(); QueueBar(); _tools?.Sync(); _editor?.BringToFront();
             if (_cursorRefreshPending || _canvas.IsDisposed || !_canvas.IsHandleCreated) return;
             _cursorRefreshPending = true;
             _canvas.BeginInvoke(new Action(() =>
@@ -459,7 +441,7 @@ namespace hopperdraw
                     if (_text != null)
                     {
                         // Only the editor this canvas owns, and only while it has focus.
-                        if (_editor != null && _editor.ContainsFocus && FreshEscape()) EndText(true, true);
+                        if (_editor != null && _editor.ContainsFocus && FreshEscape()) { EndText(true,true); Session.ExitDrawing(); }
                         return;
                     }
                     if (!CanvasOwnsKeyboard() || unchecked((uint)(Environment.TickCount - _textEndedTick)) < 250) return;
@@ -471,7 +453,13 @@ namespace hopperdraw
         }
         internal readonly DrawingSession Session;
         private bool _disposed;
-        internal DrawingSession DrawingOwner => Session.DrawingModeEnabled && Session.Eligible ? Session : null;
+        private bool _externalDrag;
+        private void DragEntered(object sender, DragEventArgs e) { _externalDrag=true; }
+        private void DragLeft(object sender, EventArgs e) { _externalDrag=false; }
+        private void DragDropped(object sender, DragEventArgs e) { _externalDrag=false; }
+        internal bool SearchDoubleClick => DrawingOwner != null && !Session.Draft.MultiPoint;
+        private readonly AnnotationToolStrip _tools;
+        internal DrawingSession DrawingOwner => Session.HasTool && Session.Eligible ? Session : null;
         internal NativeShapeObject[] Selected => _canvas.Document?.Objects.OfType<NativeShapeObject>().Where(o => o.Attributes.Selected && !o.IsOpaque).ToArray() ?? new NativeShapeObject[0];
         internal static CanvasAnnotationController Attach(GH_Canvas canvas)
         {
@@ -493,10 +481,12 @@ namespace hopperdraw
             try
             {
             _hints=new AnnotationHintClock(() => { if(!canvas.IsDisposed) { UpdateHints(); canvas.Invalidate(); } });
-            _hook=CanvasDrawingShortcut.Register(canvas,CanActivate,Session.EnterDrawingMode);
+            _hook=CanvasDrawingShortcut.Register(canvas);
             if(_hook!=null) { _hook.Mouse=Message; _hook.Command=Command; _hook.Lost=Lost; }
-            _bar=new StyleBar { Source=BarState,Modal=StyleModal,PointerPressed=_deferredKey.Cancel };
+            _bar=new StyleBar { Source=BarState,Modal=StyleModal };
             _bar.Attach(canvas);
+            _tools=new AnnotationToolStrip(canvas,Session);
+            canvas.DragEnter+=DragEntered; canvas.DragLeave+=DragLeft; canvas.DragDrop+=DragDropped;
             canvas.DocumentChanged+=DocumentChanged; canvas.ViewportChanged+=ViewportChanged;
             canvas.Disposed+=Disposed; canvas.MouseMove+=Hover; canvas.Resize+=CanvasResized;
             canvas.DpiChangedAfterParent+=DpiChanged; canvas.CanvasPostPaintOverlay+=PaintHud;
@@ -508,7 +498,6 @@ namespace hopperdraw
 
         private bool CanActivate() => Session.Eligible && _text==null && _canvas.ActiveInteraction==null && _canvas.ActiveWidget==null && _canvas.ActiveObject==null && !_canvas.RecordPreviewBoundary;
         internal void EndEditing(bool commit) => EndText(commit);
-        internal void ResetKeys() => _hook?.Reset();
         private void SelectionChanged(NativeShapeObject obj) { if(ReferenceEquals(obj.OnPingDocument(),_canvas.Document)) QueueBar(); }
         private void ObjectsChanged(object sender, GH_DocObjectEventArgs e)
         {
@@ -525,16 +514,16 @@ namespace hopperdraw
             _textEpoch++; EndText(false); Lost();
             if(_textDocument!=null) { _textDocument.UndoStateChanged-=TextUndoChanged; _textDocument.ObjectsAdded-=ObjectsChanged; _textDocument.ObjectsDeleted-=ObjectsChanged; }
             _textDocument=null; _hook?.Dispose(); Controllers.Remove(_canvas);
+            _canvas.DragEnter-=DragEntered; _canvas.DragLeave-=DragLeft; _canvas.DragDrop-=DragDropped;
             _canvas.DocumentChanged-=DocumentChanged; _canvas.ViewportChanged-=ViewportChanged;
             _canvas.Disposed-=Disposed; _canvas.MouseMove-=Hover; _canvas.Resize-=CanvasResized;
             _canvas.DpiChangedAfterParent-=DpiChanged; _canvas.CanvasPostPaintOverlay-=PaintHud;
             NativeShapeObject.SelectionChanged-=SelectionChanged;
-            _bar?.Dispose(); _deferredKey.Dispose(); ResetCursor(); _cursors.Dispose(); _hints?.Dispose(); ObserveRhinoEscape(false);
+            _tools?.Dispose(); _bar?.Dispose(); ResetCursor(); _cursors.Dispose(); _hints?.Dispose(); ObserveRhinoEscape(false);
         }
         private void Lost() => Lost(true);
         private void Lost(bool restore)
         {
-            _deferredKey.Cancel();
             if(_canvas.ActiveInteraction is AnnotationInteraction interaction) { interaction.Cancel(restore); _canvas.ActiveInteraction=null; }
             // Normal mouse-up releases WinForms capture between clicks; preserve an idle multipoint draft.
             ResetCursor();
@@ -561,17 +550,19 @@ namespace hopperdraw
         private void RouteMessage(int message, MouseEventArgs e, bool after)
         {
             if(after || e==null) return;
-            if(message==0x201 || message==0x203 || message==0x204 || message==0x20a) { _deferredKey.Cancel(); _bar.CloseFlyout(); EndText(true,message==0x201 || message==0x203); }
+            if(message==0x201 || message==0x203 || message==0x204 || message==0x20a) { _bar.CloseFlyout(); EndText(true,message==0x201 || message==0x203); }
             if((message!=0x201 && message!=0x203 && message!=0x204) || !Eligible(e.Location)) return;
             var mouse=new GH_CanvasMouseEvent(_canvas.Viewport,e); var p=mouse.CanvasLocation;
             if(ComponentAt(_canvas.Document,p)) return;
             // Selected handles have explicit regions, even when outside the shape's outline.
-            var handleObject=message==0x203 || (Control.ModifierKeys & Keys.Control)!=0 ? null : Selected.Reverse().FirstOrDefault(o=>((NativeShapeAttributes)o.Attributes).HandleAt(p)>=0);
+            var handleObject=DrawingOwner!=null || message==0x203 || (Control.ModifierKeys & Keys.Control)!=0 ? null : Selected.Reverse().FirstOrDefault(o=>((NativeShapeAttributes)o.Attributes).HandleAt(p)>=0);
             int handle=handleObject==null ? -1 : ((NativeShapeAttributes)handleObject.Attributes).HandleAt(p);
             var drawing=DrawingOwner;
             if(handle<0 && drawing==null || message==0x204 && drawing==null) return;
             if(message==0x204) { handle=-1; handleObject=null; }
-            if(handle<0 && CanvasObjectAt(p)) return;
+            if(handle<0 && message==0x203 && SearchDoubleClick)
+            { drawing.Draft.Cancel(); drawing.ExitDrawing(); return; }
+            if(handle<0 && CanvasObjectAt(p) && drawing?.Draft.MultiPoint!=true) return;
             var interaction=new AnnotationInteraction(this,_canvas,mouse,handleObject,handle);
             _canvas.ActiveInteraction=interaction; interaction.RespondToMouseDown(_canvas,mouse);
         }
@@ -583,34 +574,31 @@ namespace hopperdraw
         private bool Command(Keys data)
         {
             var key=data & Keys.KeyCode; var mods=data & Keys.Modifiers;
-            _deferredKey.Cancel();
             if(key==Keys.Escape && _bar.FlyoutOpen) { if(FreshEscape()) _bar.CloseFlyout(); return true; }
             if(_text!=null)
             {
                 if(key!=Keys.Escape && data!=(Keys.Control|Keys.Enter)) return false;
-                if(key!=Keys.Escape || FreshEscape()) EndText(true,true); return true;
+                if(key!=Keys.Escape || FreshEscape()) { EndText(true,true); if(key==Keys.Escape) Session.ExitDrawing(); } return true;
             }
-            if(!Session.Eligible || _canvas.ActiveWidget!=null || _canvas.ActiveObject!=null) return false;
+            if(!Session.Eligible || !_canvas.ModifiersEnabled || _canvas.RecordPreviewBoundary || _canvas.ActiveWidget!=null || _canvas.ActiveObject!=null) return false;
             if(key==Keys.Escape && _canvas.Document.PreviewBoundary!=null) return false;
-            if(Control.MouseButtons==MouseButtons.None && _canvas.Focused && !CanvasDrawingShortcut.MenuActive && _canvas.ActiveInteraction==null)
+            if(ToolShortcut.Allowed(Control.MouseButtons,_canvas.Focused,CanvasDrawingShortcut.MenuActive,_canvas.ActiveInteraction!=null,_externalDrag))
             {
-                var drawing=DrawingOwner;
-                if(drawing!=null && ToolShortcut.Route(data,drawing.DrawMode,false,drawing.SetTool,()=>{})) return true;
-                if(drawing==null && data==Keys.D) DeferStyleKey(data);
-                else if(RunStyleKey(data)) return true;
+                if(ToolShortcut.Route(data,Session.ToolKey)) return true;
+                if(RunStyleKey(data)) return true;
             }
             if(_canvas.ActiveInteraction is AnnotationInteraction active)
-            { if(key==Keys.Escape) { active.Cancel(); _canvas.ActiveInteraction=null; return true; } return false; }
+            { if(key==Keys.Escape) { active.Cancel(); _canvas.ActiveInteraction=null; Session.ExitDrawing(); return true; } return false; }
             if(_canvas.ActiveInteraction!=null) return false;
             if(key==Keys.Escape && DrawingOwner!=null)
             {
                 if(!FreshEscape()) return true;
-                if(Session.Draft.Active) Session.Draft.Cancel(); else Session.ExitDrawing();
+                Session.ExitDrawing();
                 _canvas.Invalidate(); return true;
             }
             if(DrawingOwner!=null && Session.Draft.Active && Session.DrawMode!=4 && mods==Keys.None && (key==Keys.Enter || key==Keys.Back))
             {
-                if(key==Keys.Back) Session.Draft.Backspace(); else if(Session.DrawMode==1 || Session.DrawMode==3) Session.CompleteDraft(Session.Draft.Finish(Session.DrawMode,false));
+                if(key==Keys.Back) Session.Draft.Backspace(); else if(Session.DrawMode==0 || Session.DrawMode==3) Session.CompleteDraft(Session.Draft.Finish(Session.DrawMode,false));
                 _canvas.Invalidate(); return true;
             }
             return false;
@@ -629,7 +617,7 @@ namespace hopperdraw
                 var p=_canvas.Viewport.UnprojectPoint(e.Location);
                 if(!ComponentAt(_canvas.Document,p))
                 {
-                    if(Selected.Any(o=>((NativeShapeAttributes)o.Attributes).HandleAt(p)>=0)) cursor=Cursors.SizeAll;
+                    if(DrawingOwner==null && Selected.Any(o=>((NativeShapeAttributes)o.Attributes).HandleAt(p)>=0)) cursor=Cursors.SizeAll;
                     else if(DrawingOwner!=null && !CanvasObjectAt(p)) cursor=_cursors.Get(Session.DrawMode,_canvas.DeviceDpi);
                 }
             }

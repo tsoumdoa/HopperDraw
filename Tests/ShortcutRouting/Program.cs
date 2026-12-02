@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
@@ -48,8 +48,7 @@ internal static class Program
     }
 
     private static int _failures;
-    private static int _activatedA, _activatedB, _forwarded, _characters;
-    private static bool _eligibleA, _eligibleB;
+    private static int _forwarded, _characters;
 
     private static void Check(bool condition, string message)
     {
@@ -73,9 +72,7 @@ internal static class Program
 
     private static void Run(string name, Action action, CanvasDrawingShortcut.Registration registration = null)
     {
-        registration?.Reset();
-        _activatedA = _activatedB = _forwarded = _characters = 0;
-        _eligibleA = true; _eligibleB = false;
+        _forwarded = _characters = 0;
         try { action(); Console.WriteLine("PASS: " + name); }
         catch (Exception error) { _failures++; Console.WriteLine("FAIL: " + name + ": " + error.Message); }
         Application.DoEvents();
@@ -113,7 +110,7 @@ internal static class Program
                             form.Controls.Add(host); form.Controls.Add(cancel); form.CancelButton = cancel;
                             int native = 0, layers = 0;
                             cancel.Click += (s, args) => native++;
-                            using (var registration = CanvasDrawingShortcut.Register(host, () => false, () => { }))
+                            using (var registration = CanvasDrawingShortcut.Register(host))
                             {
                                 registration.Command = key => { if (key != Keys.Escape || layers == 2) return false; layers++; return true; };
                                 host.Focus(); Check(host.Focused, "Host canvas cannot focus");
@@ -138,37 +135,34 @@ internal static class Program
                         }
                         canvas.Focus();
                     });
-                    using (var a = CanvasDrawingShortcut.Register(canvas, () => _eligibleA, () => _activatedA++))
-                    using (var b = CanvasDrawingShortcut.Register(canvas, () => _eligibleB, () => _activatedB++))
+                    using (var a = CanvasDrawingShortcut.Register(canvas))
+                    using (var b = CanvasDrawingShortcut.Register(canvas))
                     {
-                        Run("queued double D preempts forwarding and translated characters", () =>
+                        Run("tool letters preempt Rhino forwarding; only fresh presses toggle lock; drag and D remain native", () =>
                         {
-                            // Both up messages precede the translated characters in the queue.
-                            Down(canvas, Keys.D); Up(canvas, Keys.D); Down(canvas, Keys.D); Up(canvas, Keys.D);
-                            Application.DoEvents();
-                            Check(_activatedA == 1 && _activatedB == 0 && _forwarded == 0 && _characters == 0,
-                                "DD activated twice, forwarded, or leaked WM_CHAR");
-                        }, a);
-                        Run("annotation Delete and Ctrl+A preempt real menu preprocessing", () =>
-                        {
-                            int native = 0, routed = 0;
-                            using (var menu = new MenuStrip())
+                            using(var host=new Grasshopper.GUI.Canvas.GH_Canvas())
                             {
-                                var del = new ToolStripMenuItem("Delete") { ShortcutKeys = Keys.Delete };
-                                var all = new ToolStripMenuItem("All") { ShortcutKeys = Keys.Control | Keys.A };
-                                del.Click += (s, args) => native++; all.Click += (s, args) => native++;
-                                menu.Items.Add(del); menu.Items.Add(all); form.Controls.Add(menu); form.MainMenuStrip = menu;
-                                a.Command = key => { if (key == Keys.Delete || key == (Keys.Control | Keys.A)) { routed++; return true; } return false; };
-                                var state = new byte[256]; GetKeyboardState(state);
-                                try
-                                {
-                                    Down(canvas, Keys.Delete); Down(canvas, Keys.Delete, true); Up(canvas, Keys.Delete); Application.DoEvents();
-                                    var modified = (byte[])state.Clone(); modified[(int)Keys.ControlKey] = 0x80; SetKeyboardState(modified);
-                                    Tap(canvas, Keys.A);
-                                    Check(routed == 2 && native == 0, "Command reached GH menu or repeated");
-                                    text.Focus(); Tap(text, Keys.Delete); Check(routed == 2, "Text editing intercepted"); canvas.Focus();
-                                }
-                                finally { SetKeyboardState(state); a.Command = null; form.MainMenuStrip = null; form.Controls.Remove(menu); }
+                                var controller=CanvasAnnotationController.Attach(host); var session=controller.Session;
+                                int calls=0; bool dragging=false;
+                                // Exercise production gating and actual session transitions through the HWND router.
+                                a.Command=key=>ToolShortcut.Allowed(MouseButtons.None,canvas.Focused,false,false,dragging) &&
+                                    ToolShortcut.Route(key,mode=> { calls++; session.ToolKey(mode); });
+                                Down(canvas,Keys.R); Application.DoEvents();
+                                SendMessage(canvas.Handle,0x215,IntPtr.Zero,IntPtr.Zero);
+                                Down(canvas,Keys.R,true); Up(canvas,Keys.R); Application.DoEvents();
+                                Check(session.DrawMode==2 && !session.Locked && calls==1 && _forwarded==0 && _characters==0,"tool key repeated or leaked");
+                                Tap(canvas,Keys.R); Check(session.Locked && calls==2,"fresh second key did not lock");
+                                foreach(var key in new[]{Keys.L,Keys.C,Keys.P,Keys.T,Keys.V}) Tap(canvas,key);
+                                Check(session.DrawMode==-1 && calls==7 && _forwarded==0 && _characters==0,"tool key leaked to Rhino/WM_CHAR");
+                                dragging=true; Tap(canvas,Keys.C); Check(calls==7 && _forwarded==1,"cluster insertion C was intercepted");
+                                dragging=false; Tap(canvas,Keys.D); Tap(canvas,Keys.D); Check(calls==7 && _forwarded==3,"DD still activated");
+                                text.Focus(); Tap(text,Keys.R); Check(calls==7,"other text control stole a tool key"); canvas.Focus();
+                                foreach(var allowed in new[]{
+                                    ToolShortcut.Allowed(MouseButtons.Left,true,false,false,false),
+                                    ToolShortcut.Allowed(MouseButtons.None,false,false,false,false),
+                                    ToolShortcut.Allowed(MouseButtons.None,true,true,false,false),
+                                    ToolShortcut.Allowed(MouseButtons.None,true,false,true,false)}) Check(!allowed,"guard admitted native input");
+                                controller.Dispose(); a.Command=null;
                             }
                         }, a);
                         Run("inline editor bypasses hostile KeyPreview and menus while letters and editing stay native", () =>
@@ -196,7 +190,7 @@ internal static class Program
                                 {
                                     editor.Focus(); Check(editor.Focused, "editor cannot focus");
                                     foreach (var key in new[] { Keys.T, Keys.D, Keys.D, Keys.L }) Tap(editor, key);
-                                    Check(editor.Text == "tddl" && _activatedA == 0 && previews == 0 && native == 0 &&
+                                    Check(editor.Text == "tddl" && previews == 0 && native == 0 &&
                                          commands == 0, "editor letters reached parent/menu/commands: " + editor.Text);
                                     var modified = (byte[])state.Clone(); modified[(int)Keys.ControlKey] = 0x80; SetKeyboardState(modified);
                                     Tap(editor, Keys.A); Check(editor.SelectionLength == 4, "Ctrl+A not native");
@@ -222,6 +216,20 @@ internal static class Program
                             }
                         }, a);
                     }
+                    Run("text Escape commits once after flyout dismissal and retains the buffer",()=>
+                    {
+                        using(var editor=new TextEditorControl { Text="Keep my edit",Size=new Size(200,80) })
+                        {
+                            int commits=0; bool flyout=true;
+                            editor.Dismiss=()=> { bool wasOpen=flyout; flyout=false; return wasOpen; };
+                            editor.EscapeCommit=()=> { commits++; Check(editor.Text=="Keep my edit","Escape changed buffer"); };
+                            form.Controls.Add(editor); editor.Focus();
+                            Tap(editor,Keys.Escape); Check(commits==0,"flyout dismissal committed text");
+                            Down(editor,Keys.Escape); Down(editor,Keys.Escape,true); Up(editor,Keys.Escape); Application.DoEvents();
+                            Check(commits==1,"Escape did not commit exactly once");
+                            form.Controls.Remove(editor); canvas.Focus();
+                        }
+                    });
                     Run("last owner removal restores form preview", () =>
                     {
                         Tap(canvas, Keys.D); Check(_forwarded == 1, "Hook remained after removal");

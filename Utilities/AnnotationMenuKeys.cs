@@ -29,8 +29,8 @@ namespace hopperdraw
         {
             {"Drawing","&Drawing"},{"Selection","&Selection"},{"Select all annotations","Select &all annotations"},
             {"Select unreadable annotation records","Select &unreadable annotation records"},{"Clear all annotations","&Clear all annotations"},
-            {"Enter drawing mode","&Enter drawing mode"},{"Tool","&Tool"},{"Pen","&Pen"},
-            {"Reset pen","&Reset pen"},{"Exit drawing mode","E&xit drawing mode"},
+            {"Tool","&Tool"},{"Pen","&Pen"},
+            {"Reset pen","&Reset pen"},
             {"Stroke","&Stroke"},{"Fill","&Fill"},{"Text","&Text"},{"Use selection style for drawing","&Use selection style for drawing"},
             {"Bring to front","&Bring to front"},{"Send to back","Send to bac&k"},{"Group","&Group"},{"Ungroup","U&ngroup"},
             {"Duplicate","&Duplicate"},{"Delete","D&elete"},{"Line","&Line"},{"Polyline","&Polyline"},{"Frame","F&rame"},
