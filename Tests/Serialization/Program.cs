@@ -19,9 +19,10 @@ internal static class Program
             {
                 Point3d P() => new Point3d(random.NextDouble()*1000,random.NextDouble()*1000,0);
                 DrawShape shape;
-                switch(i%5) { case 0: shape=new LineShape(P(),P()); break; case 1: shape=new FrameShape(P(),P(),P(),P()); break;
+                switch(i%6) { case 0: shape=new LineShape(P(),P()); break; case 1: shape=new FrameShape(P(),P(),P(),P()); break;
                     case 2: shape=new PolylineShape(Enumerable.Range(0,5).Select(_=>P()).ToList(),i%2==0); break;
                     case 3: shape=new CurveShape(Enumerable.Range(0,5).Select(_=>P()).ToList(),i%2==0); break;
+                    case 4: shape=new EllipseShape(P(),P()); break;
                     default: shape=new TextShape { Text="Archive "+i+"\nSecond line",Anchor=P(),Bold=i%2==0,BoxWidth=220 }; break; }
                 shape.OverrideColor=Color.FromArgb(random.Next()); shape.ThicknessMultiplier=1.5f; shape.Hatch=(HatchPattern)(i%11); shape.FillColor=Color.AliceBlue;
                 var obj=new NativeShapeObject(shape,Color.Black,8); var archive=new GH_Archive(); Check(archive.AppendObject(obj,"Object"),"append");
@@ -43,7 +44,7 @@ internal static class Program
             var again=new GH_LooseChunk("Root"); opaque.Write(again);
             Check(ShapeSerializer.Capture(raw.FindChunk("Annotation")).Serialize_Xml()==ShapeSerializer.Capture(again.FindChunk("Annotation")).Serialize_Xml(),"corrupt subtree changed");
         });
-        NativeShapeTests.Run(); GuardrailTests.Run();
+        NativeShapeTests.Run(); EllipseTests.Run(); GuardrailTests.Run();
         Console.WriteLine($"Serialization/model: {_passed} passed, {_failed} failed."); return _failed==0 ? 0 : 1;
     }
 }

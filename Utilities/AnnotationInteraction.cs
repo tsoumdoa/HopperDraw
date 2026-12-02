@@ -63,6 +63,12 @@ namespace hopperdraw
         {
             var proposal=ShapeSnapshot.Clone(before); var points=proposal.GetPoints();
             if(proposal is TextShape text) text.MovePoint(handle,point);
+            else if(proposal is EllipseShape ellipse)
+            {
+                var a=P(points[(handle+2)%4]);
+                if(shift) point=GeometryUtilities.SnapToAspectRatio(a,point,Math.Abs((points[1].X-points[0].X)/Math.Max(.001,Math.Abs(points[3].Y-points[0].Y))));
+                ellipse.MovePoint(handle,point);
+            }
             else if(proposal is FrameShape frame)
             {
                 var fixedPoint=points[(handle+2)%4]; var a=P(fixedPoint);

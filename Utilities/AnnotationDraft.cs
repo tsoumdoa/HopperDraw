@@ -74,9 +74,9 @@ namespace hopperdraw
                 if (NearStart(p,scale)) return Finish(mode,true);
                 if (Points.Count>=2 && p.DistanceTo(Points.Last())<=6*scale) return Finish(mode,false);
             }
-            if (Active && shift) p = mode == 2 ? Square(Points[0], p) : GeometryUtilities.SnapAngle(Points.Last(), p);
+            if (Active && shift) p = BoxTool(mode) ? Square(Points[0], p) : GeometryUtilities.SnapAngle(Points.Last(), p);
             if (Points.Count == 0 || Points.Last() != p) Points.Add(p);
-            if (mode == 2 && Points.Count == 2) return Finish(mode, false);
+            if (BoxTool(mode) && Points.Count == 2) return Finish(mode, false);
             return null;
         }
         internal DrawShape Up(int mode, Point3d p, Point screen, bool shift, Size threshold, float? currentScale = null)
@@ -96,8 +96,8 @@ namespace hopperdraw
                 if(Points.Last()!=p) { if(Points.Count>=FreehandStroke.MaxRaw) Points.RemoveAt(Points.Count-1); Points.Add(p); }
                 var result=FreehandStroke.Process(Points,_gestureZoom,_smoothing,currentScale ?? _closeScale); Cancel(); return result;
             }
-            if (!_started || !Active || (mode != 0 && mode != 2) || !Moved(_press, screen, threshold)) return null;
-            if (shift) p = mode == 2 ? Square(Points[0], p) : GeometryUtilities.SnapAngle(Points[0], p);
+            if (!_started || !Active || (mode != 0 && !BoxTool(mode)) || !Moved(_press, screen, threshold)) return null;
+            if (shift) p = BoxTool(mode) ? Square(Points[0], p) : GeometryUtilities.SnapAngle(Points[0], p);
             if (p == Points[0]) return null;
             Points.Add(p); return Finish(mode, false);
         }
@@ -105,7 +105,7 @@ namespace hopperdraw
         {
             if (Held || mode==4 || mode==5 || Points.Count < 2) return null;
             DrawShape shape = mode == 0 ? (closed || Points.Count>2 ? (DrawShape)new PolylineShape(Points.ToList(),closed) : new LineShape(Points[0], Points.Last())) :
-                mode == 2 ? (DrawShape)Frame(Points[0], Points.Last()) : new CurveShape(Points.ToList(), closed);
+                mode == 2 ? (DrawShape)Frame(Points[0], Points.Last()) : mode == 6 ? (DrawShape)new EllipseShape(Points[0], Points.Last()) : new CurveShape(Points.ToList(), closed);
             Cancel(); return shape;
         }
         internal DrawShape Preview(int mode, Point3d p, bool shift)
@@ -114,13 +114,15 @@ namespace hopperdraw
             // Shares the sample list (no per-paint copy); the preview shape is transient and never mutated.
             if (mode==5) return Frame(Points[0],p);
             if (mode==4) return Points.Count<2 ? null : new CurveShape(Points);
-            if (shift) p = mode == 2 ? Square(Points[0], p) : GeometryUtilities.SnapAngle(Points.Last(), p);
+            if (shift) p = BoxTool(mode) ? Square(Points[0], p) : GeometryUtilities.SnapAngle(Points.Last(), p);
             if (mode == 0) return Points.Count==1 ? (DrawShape)new LineShape(Points[0],p) : new PolylineShape(Points.Concat(new[]{p}).ToList());
             if (mode == 2) return Frame(Points[0], p);
+            if (mode == 6) return new EllipseShape(Points[0], p);
             var points = Points.Concat(new[] { p }).ToList();
             return new CurveShape(points);
         }
         internal static bool Moved(Point a, Point b, Size threshold) => Math.Abs(a.X-b.X) > threshold.Width/2 || Math.Abs(a.Y-b.Y) > threshold.Height/2;
+        private static bool BoxTool(int mode) => mode == 2 || mode == 6;
         private static Point3d Square(Point3d a, Point3d b)
         {
             double size = Math.Max(Math.Abs(b.X-a.X), Math.Abs(b.Y-a.Y));

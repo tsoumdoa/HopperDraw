@@ -10,12 +10,14 @@ Canvas annotations for Grasshopper in Rhino 8. Version 0.3.5-beta.
 ## Start drawing
 
 Press **R and drag** to draw a rectangle. The top strip is always available:
-Select (V), Rectangle (R), Line (L), Curve (C), Pen (P), Text (T), and lock.
+Select (V), Rectangle (R), Ellipse (O), Line (L), Curve (C), Pen (P), Text (T), and lock.
+Each tool button shows its shortcut letter in the bottom-right corner.
 Hide/show it under **View / HopperDraw tool strip**; GH remembers the choice.
 
 Tools return to Select after creating one shape, with the new annotation selected.
 Click lock or press the active tool's key again to keep drawing with it. Escape
-cancels the draft and returns to Select. Shift snaps lines or squares rectangles.
+cancels the draft and returns to Select. Shift snaps lines, squares rectangles,
+or makes ellipses circular. Drag rectangles and ellipses from corner to corner.
 
 Line: drag for one segment, or click vertices. Enter, double-click or clicking
 the endpoint finishes; clicking the first point closes a three-vertex outline.

@@ -19,13 +19,28 @@ namespace hopperdraw
                 case 3: p.AddBezier(2,12,4,-2,11,19,14,3); break;
                 case 4: p.AddBeziers(new[]{new PointF(2,12),new PointF(4,1),new PointF(7,2),new PointF(7,8),new PointF(7,16),new PointF(11,14),new PointF(14,4)}); break;
                 case 5: p.AddLine(3,3,13,3); p.StartFigure(); p.AddLine(8,3,8,14); break;
+                case 6: p.AddEllipse(new RectangleF(2,3,12,10)); break;
                 default: throw new ArgumentOutOfRangeException(nameof(tool));
             }
             return p;
         }
-        internal static void Draw(Graphics g,int tool,RectangleF box,Color color,float width)
+        // Padlock on the same 16-unit grid and pen as the tools. Unlocked lifts the shackle clear of the body on one side.
+        internal static GraphicsPath LockPath(bool locked)
         {
-            using(var path=Path(tool))
+            var p=new GraphicsPath(); float lift=locked ? 0 : 1.75f;
+            p.AddLine(5.25f,locked ? 7.5f : 5.25f,5.25f,5-lift);
+            p.AddArc(5.25f,2.25f-lift,5.5f,5.5f,180,180);
+            p.AddLine(10.75f,5-lift,10.75f,7.5f);
+            p.StartFigure();
+            const float l=3,t=7.5f,r=13,b=14.5f,d=3;
+            p.AddArc(l,t,d,d,180,90); p.AddArc(r-d,t,d,d,270,90); p.AddArc(r-d,b-d,d,d,0,90); p.AddArc(l,b-d,d,d,90,90);
+            p.CloseFigure();
+            return p;
+        }
+        internal static void Draw(Graphics g,int tool,RectangleF box,Color color,float width) { using(var path=Path(tool)) Stroke(g,path,box,color,width); }
+        internal static void DrawLock(Graphics g,bool locked,RectangleF box,Color color,float width) { using(var path=LockPath(locked)) Stroke(g,path,box,color,width); }
+        private static void Stroke(Graphics g,GraphicsPath path,RectangleF box,Color color,float width)
+        {
             using(var matrix=new Matrix(box.Width/16,0,0,box.Height/16,box.X,box.Y))
             using(var pen=new Pen(color,width){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round})
             { path.Transform(matrix); g.DrawPath(pen,path); }

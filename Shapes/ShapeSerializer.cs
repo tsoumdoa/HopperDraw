@@ -86,7 +86,7 @@ namespace hopperdraw
         {
             if (shape is OpaqueShape opaque) { CopyChunk(opaque.Payload, writer); return; }
             if (shape.Extensions != null) CopyChunk(shape.Extensions, writer);
-            int kind = shape is LineShape ? 0 : shape is PolylineShape ? 1 : shape is FrameShape ? 2 : shape is CurveShape ? 3 : shape is TextShape ? 5 : throw new ArgumentException("Unsupported shape type.");
+            int kind = shape is LineShape ? 0 : shape is PolylineShape ? 1 : shape is FrameShape ? 2 : shape is CurveShape ? 3 : shape is TextShape ? 5 : shape is EllipseShape ? 6 : throw new ArgumentException("Unsupported shape type.");
             writer.SetInt32("Kind", kind);
             writer.SetGuid("Id", shape.PersistentId);
             writer.SetDouble("ThickMult", shape.ThicknessMultiplier);
@@ -117,6 +117,7 @@ namespace hopperdraw
             }
             else if (shape is LineShape line) points = new[] { line.Start, line.End };
             else if (shape is FrameShape frame) points = new[] { frame.TopLeft, frame.TopRight, frame.BottomRight, frame.BottomLeft };
+            else if (shape is EllipseShape ellipse) points = new[] { ellipse.TopLeft, ellipse.BottomRight };
             else if (shape is PolylineShape poly) { points = poly.Points; writer.SetBoolean("Closed", poly.Closed); }
             else { var curve = (CurveShape)shape; points = curve.Points; writer.SetBoolean("Closed", curve.Closed); }
             var array = points.ToArray();
@@ -176,7 +177,7 @@ namespace hopperdraw
         {
             int kind = -1;
             if (!reader.TryGetInt32("Kind", ref kind)) throw new FormatException("Missing required shape kind.");
-            if (kind < 0 || kind > 5) throw new FormatException("Unknown shape kind " + kind + ".");
+            if (kind < 0 || kind > 6) throw new FormatException("Unknown shape kind " + kind + ".");
             Guid id = reader.GetGuid("Id");
             if (id == Guid.Empty || !budget.Ids.Add(id)) throw new FormatException("Missing/duplicate shape ID.");
             DrawShape shape;
@@ -185,7 +186,7 @@ namespace hopperdraw
                 var xs = reader.GetDoubleArray("X");
                 var ys = reader.GetDoubleArray("Y");
                 if (xs == null || ys == null || xs.Length != ys.Length || (kind == 5 ? xs.Length != 1 : xs.Length < 2) ||
-                    (kind == 0 && xs.Length != 2) || (kind == 2 && xs.Length != 4))
+                    ((kind == 0 || kind == 6) && xs.Length != 2) || (kind == 2 && xs.Length != 4))
                     throw new FormatException("Required geometry is missing or mismatched.");
                 if (xs.Length > MaxPoints - budget.Points) throw new FormatException("Point budget exceeded.");
                 budget.Points += xs.Length;
@@ -205,6 +206,7 @@ namespace hopperdraw
                     case 1: shape = new PolylineShape(points, closed); break;
                     case 2: shape = new FrameShape(points[0], points[1], points[2], points[3]); break;
                     case 3: shape = new CurveShape(points, closed); break;
+                    case 6: shape = new EllipseShape(points[0], points[1]); break;
                     default: throw new FormatException("Unsupported leaf kind.");
                 }
             }

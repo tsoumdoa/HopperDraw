@@ -152,11 +152,15 @@ internal static class Program
                                 Down(canvas,Keys.R,true); Up(canvas,Keys.R); Application.DoEvents();
                                 Check(session.DrawMode==2 && !session.Locked && calls==1 && _forwarded==0 && _characters==0,"tool key repeated or leaked");
                                 Tap(canvas,Keys.R); Check(session.Locked && calls==2,"fresh second key did not lock");
+                                Tap(canvas,Keys.O); Check(session.DrawMode==6 && session.Locked,"O did not select Ellipse with the existing lock");
+                                Down(canvas,Keys.O); Down(canvas,Keys.O,true); Up(canvas,Keys.O); Application.DoEvents();
+                                Check(!session.Locked && calls==4,"fresh O did not unlock or repeat toggled it again");
+                                Tap(canvas,Keys.O); Check(session.Locked && calls==5,"fresh O did not lock");
                                 foreach(var key in new[]{Keys.L,Keys.C,Keys.P,Keys.T,Keys.V}) Tap(canvas,key);
-                                Check(session.DrawMode==-1 && calls==7 && _forwarded==0 && _characters==0,"tool key leaked to Rhino/WM_CHAR");
-                                dragging=true; Tap(canvas,Keys.C); Check(calls==7 && _forwarded==1,"cluster insertion C was intercepted");
-                                dragging=false; Tap(canvas,Keys.D); Tap(canvas,Keys.D); Check(calls==7 && _forwarded==3,"DD still activated");
-                                text.Focus(); Tap(text,Keys.R); Check(calls==7,"other text control stole a tool key"); canvas.Focus();
+                                Check(session.DrawMode==-1 && calls==10 && _forwarded==0 && _characters==0,"tool key leaked to Rhino/WM_CHAR");
+                                dragging=true; Tap(canvas,Keys.C); Check(calls==10 && _forwarded==1,"cluster insertion C was intercepted");
+                                dragging=false; Tap(canvas,Keys.D); Tap(canvas,Keys.D); Check(calls==10 && _forwarded==3,"DD still activated");
+                                text.Focus(); Tap(text,Keys.O); Check(calls==10,"other text control stole a tool key"); canvas.Focus();
                                 foreach(var allowed in new[]{
                                     ToolShortcut.Allowed(MouseButtons.Left,true,false,false,false),
                                     ToolShortcut.Allowed(MouseButtons.None,false,false,false,false),
