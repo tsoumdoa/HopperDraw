@@ -11,7 +11,7 @@ namespace hopperdraw
         internal readonly CanvasAnnotationController Controller;
         internal readonly AnnotationDraft Draft = new AnnotationDraft();
         internal DrawingSession(GH_Canvas canvas, CanvasAnnotationController controller) { Canvas = canvas; Controller = controller; }
-        internal bool Eligible => DrawingGate.CanEdit(Canvas.Document);
+        internal bool Eligible => Controller.GateEligible;
         internal readonly DrawingActivation Activation = new DrawingActivation();
         internal void CloseStrip() { Activation.Close(); ExitDrawing(); }
         internal GH_Document OnPingDocument() => Canvas.Document;

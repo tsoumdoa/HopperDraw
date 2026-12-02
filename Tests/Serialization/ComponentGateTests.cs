@@ -37,6 +37,30 @@ internal static class ComponentGateTests
             b.Locked = true; Program.Check(!DrawingGate.Enabled(new[] { a, b }), "all-disabled gate enabled");
             a.Locked = false; Program.Check(DrawingGate.Enabled(new[] { a, b }), "re-enabled gate blocked");
         });
+        Program.Test("cached gate reads never enumerate; refresh follows add, lock, remove and load", () =>
+        {
+            var objects = new System.Collections.Generic.List<IGH_DocumentObject>(); int enumerations=0;
+            System.Collections.Generic.IEnumerable<IGH_DocumentObject> Enumerate()
+            {
+                enumerations++;
+                foreach (var obj in objects) yield return obj;
+            }
+            var cache = new DrawingGate.Snapshot(Enumerate);
+            void Reads(bool expected)
+            {
+                int before=enumerations;
+                for(int i=0;i<10000;i++) Program.Check(cache.Enabled==expected,"cached gate incorrect");
+                Program.Check(enumerations==before,"hot-path read enumerated document objects");
+            }
+            cache.Refresh(); Reads(false);
+            var a=new HopperDrawComponent(); objects.Add(a); cache.Refresh(); Reads(true);
+            a.Locked=true; cache.Refresh(); Reads(false);
+            var b=new HopperDrawComponent(); objects.Add(b); cache.Refresh(); Reads(true);
+            objects.Remove(b); cache.Refresh(); Reads(false);
+            objects.Clear(); cache.Refresh(); Reads(false);
+            objects.Add(new HopperDrawComponent()); cache.Refresh(); Reads(true);
+            Program.Check(enumerations==7,"refresh did not enumerate exactly once per event");
+        });
         Program.Test("DD uses host timing and fresh presses, resets on interruption and remembers the session tool", () =>
         {
             var state = new DrawingActivation(); int tool = -1;
@@ -65,17 +89,25 @@ internal static class ComponentGateTests
             using (var document = new GH_Document { Enabled = false })
             using (var other = new GH_Document { Enabled = false })
             using (var canvas = new GH_Canvas())
+            using (var secondCanvas = new GH_Canvas())
             {
+                // No canvas attached: cache must already follow document and component events.
+                var background = new HopperDrawComponent(); document.AddObject(background,false);
+                Program.Check(DrawingGate.CanEdit(document), "background document add did not enable");
+                background.Locked=true; Program.Check(!DrawingGate.CanEdit(document), "background document lock did not disable");
+                document.RemoveObject(background,false); Program.Check(!DrawingGate.CanEdit(document), "background document removal did not disable");
                 canvas.Document = document; var controller = CanvasAnnotationController.Attach(canvas);
+                secondCanvas.Document = document; var secondController=CanvasAnnotationController.Attach(secondCanvas);
                 var hooks = (System.Collections.IDictionary)typeof(CanvasDrawingShortcut).GetField("Hooks", BindingFlags.NonPublic|BindingFlags.Static).GetValue(null);
                 Program.Check(!hooks.Contains(canvas), "empty canvas input hook");
                 var a = new HopperDrawComponent(); document.AddObject(a, false);
-                Program.Check(hooks.Contains(canvas) && controller.Session.Eligible, "add did not enable");
+                Program.Check(hooks.Contains(canvas) && hooks.Contains(secondCanvas) && controller.Session.Eligible && secondController.Session.Eligible, "add did not enable both canvases");
                 controller.Session.Activation.Route(Keys.D,true,1,500,controller.Session.SetTool);
                 controller.Session.Activation.Route(Keys.D,true,2,500,controller.Session.SetTool);
                 controller.Session.Draft.Down(2,new Rhino.Geometry.Point3d(0,0,0),Point.Empty,1,false,1);
                 a.Locked = true;
                 Program.Check(!hooks.Contains(canvas) && !controller.Session.Draft.Active && !controller.Session.Activation.Open && controller.Session.DrawMode == -1, "disable retained drawing state/hook");
+                Program.Check(!hooks.Contains(secondCanvas) && !secondController.Session.Eligible,"lock did not disable second canvas");
                 a.Locked = false; var b = new HopperDrawComponent(); document.AddObject(b,false);
                 document.RemoveObject(a,false); Program.Check(controller.Session.Eligible, "extra component failed to enable");
                 document.UndoUtil.RecordEvent("Remove enabler", new GH_RemoveObjectAction(b)); document.RemoveObject(b,false);
@@ -85,7 +117,7 @@ internal static class ComponentGateTests
                 document.AddObject(new HopperDrawComponent(),false); canvas.Document = other;
                 Program.Check(!hooks.Contains(canvas) && !controller.Session.Activation.Open, "document switch retained hook/strip");
                 canvas.Document = document; Program.Check(hooks.Contains(canvas) && !controller.Session.Activation.Open, "return to document did not reset strip");
-                controller.Dispose(); Program.Check(!hooks.Contains(canvas), "dispose retained hook");
+                controller.Dispose(); secondController.Dispose(); Program.Check(!hooks.Contains(canvas) && !hooks.Contains(secondCanvas), "dispose retained hook");
             }
         });
         Program.Test("GH high-resolution export paints behind-wires annotations above groups in either document order without an enabler", () =>

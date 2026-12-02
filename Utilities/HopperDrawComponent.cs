@@ -15,6 +15,20 @@ namespace hopperdraw
         public override Guid ComponentGuid => TypeId;
         protected override void RegisterInputParams(GH_InputParamManager p) { }
         protected override void RegisterOutputParams(GH_OutputParamManager p) { }
+        public override void AddedToDocument(GH_Document document)
+        {
+            base.AddedToDocument(document);
+            // GH file read adds objects without ObjectsAdded. Start observing even
+            // before any canvas exists; Context.Open refreshes the completed read.
+            DrawingGate.Observe(document)?.Refresh();
+        }
+        public override bool Read(GH_IO.Serialization.GH_IReader reader)
+        {
+            bool read = base.Read(reader);
+            // Undo can restore Locked directly without raising ObjectChanged.
+            DrawingGate.Observe(OnPingDocument())?.Refresh();
+            return read;
+        }
         protected override void SolveInstance(IGH_DataAccess da) => UpdateRemarks();
         internal void UpdateRemarks()
         {

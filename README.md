@@ -14,7 +14,8 @@ canvas to open the tool strip and start drawing (Rectangle by default):
 Select (V), Rectangle (R), Ellipse (O), Line (L), Curve (C), Pen (P), Text (T), and lock.
 Each tool button shows its shortcut letter in the bottom-right corner.
 D D resumes the last-used tool in this canvas session. Escape returns to Select;
-Escape again (or Select, then Escape) closes the strip.
+Escape again (or Select, then Escape) closes the strip. With an enabled component,
+a bare D is consumed while waiting for the second D.
 
 Tools return to Select after creating one shape, with the new annotation selected.
 Click lock or press the active tool's key again to keep drawing with it. Escape
@@ -43,7 +44,8 @@ Double-click a text outline or choose **Edit text** from its context menu.
 The bottom style bar and context menus edit selected annotations; selected GH
 groups are not expanded into style targets. While a tool is active they edit its
 session pen. **Use selection style for drawing** copies an agreed selection style. Number keys 1-6 / 0 set stroke or text color; Shift
-sets fill. Pens are session-only; defaults are black and 8 units.
+sets fill. With an enabled component, these keys also restyle selected annotations
+while the strip is closed. Pens are session-only; defaults are black and 8 units.
 Styles include architectural hatches, revision clouds and text borders/fills.
 Each change has one GH undo record; cancelled handles restore the original.
 Custom front/back commands were removed because GH arrangement has no undo.

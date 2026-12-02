@@ -47,6 +47,14 @@ internal static class Program
             SendMessage(message.HWnd, message.Msg, message.WParam, message.LParam);
     }
 
+    // Keep real GH input/preprocessing; painting needs the native Rhino runtime.
+    private sealed class DrawingCanvas : Grasshopper.GUI.Canvas.GH_Canvas
+    {
+        protected override void OnPaint(PaintEventArgs e) { }
+        internal void BeginFileDrag() => OnDragEnter(new DragEventArgs(new DataObject(),0,0,0,DragDropEffects.Copy,DragDropEffects.None));
+        internal void EndFileDrag() => OnDragLeave(EventArgs.Empty);
+    }
+    private static Control _routingCanvas;
     private static int _failures;
     private static int _forwarded, _characters;
 
@@ -89,7 +97,7 @@ internal static class Program
             form.Controls.Add(canvas); form.Controls.Add(text);
             form.KeyDown += (sender, e) =>
             {
-                if (canvas.Focused && e.KeyCode >= Keys.A && e.KeyCode <= Keys.Z)
+                if ((_routingCanvas ?? canvas).Focused && e.KeyCode >= Keys.A && e.KeyCode <= Keys.Z)
                 {
                     _forwarded++;
                     e.Handled = true; // GH's editor forwards letters before the canvas sees them.
@@ -135,57 +143,73 @@ internal static class Program
                         }
                         canvas.Focus();
                     });
+                    Run("production controller gate owns hooks, DD, rapid Escape, style keys and focus", () =>
+                    {
+                        using (var drawing = new DrawingCanvas { Size = new Size(200,150) })
+                        {
+                            bool enabled = false;
+                            form.Controls.Add(drawing); drawing.BringToFront();
+                            _routingCanvas = drawing;
+                            drawing.KeyPress += (s, args) => _characters++;
+                            var controller = CanvasAnnotationController.Attach(drawing, () => enabled);
+                            var session = controller.Session;
+                            try
+                            {
+                                drawing.Focus(); Check(drawing.Focused, "GH canvas cannot focus");
+                                Check(CanvasDrawingShortcut.RegistrationCount(drawing)==0, "gate-off hook/filter installed");
+                                foreach (var key in new[]{Keys.R,Keys.O,Keys.L,Keys.C,Keys.P,Keys.T,Keys.V,Keys.D,Keys.D}) Tap(drawing,key);
+                                Check(!session.Activation.Open && _forwarded==9,"ungated letters or D intercepted");
+                                enabled=true; controller.RefreshGate();
+                                Check(CanvasDrawingShortcut.RegistrationCount(drawing)==1,"gate-on hook/filter missing or duplicated");
+                                controller.RefreshGate(); Check(CanvasDrawingShortcut.RegistrationCount(drawing)==1,"refresh duplicated registration");
+                                _forwarded=_characters=0;
+                                Tap(drawing,Keys.R); Check(_forwarded==1 && !session.HasTool,"closed strip intercepted tool letter");
+                                _forwarded=_characters=0;
+                                Down(drawing,Keys.D); Down(drawing,Keys.D,true); Up(drawing,Keys.D); Application.DoEvents();
+                                Check(!session.Activation.Open && _forwarded==0,"bare/held D leaked or opened strip");
+                                Tap(drawing,Keys.D); Check(session.Activation.Open && session.DrawMode==2,"DD did not start Rectangle");
+                                Down(drawing,Keys.R); Down(drawing,Keys.R,true); Up(drawing,Keys.R); Application.DoEvents();
+                                Check(session.Locked && _forwarded==0 && _characters==0,"tool repeat/leak");
+                                Tap(drawing,Keys.R); Check(!session.Locked,"fresh press did not unlock");
+                                foreach(var key in new[]{Keys.O,Keys.L,Keys.C,Keys.P,Keys.T,Keys.V}) Tap(drawing,key);
+                                Check(session.DrawMode==-1,"tools did not route");
+                                Tap(drawing,Keys.Escape); Check(!session.Activation.Open,"Escape in Select did not close strip");
+                                Tap(drawing,Keys.D); Tap(drawing,Keys.D); Check(session.DrawMode==5,"DD forgot last tool");
+                                // Two fresh HWND presses with no delay must leave Text then close the strip.
+                                // Queue the Rhino delivery of this same press before HWND dispatch.
+                                typeof(CanvasAnnotationController).GetMethod("RhinoEscape",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)
+                                    .Invoke(controller,new object[]{null,EventArgs.Empty});
+                                HostKey(drawing,Keys.Escape); HostKey(drawing,Keys.Escape,up:true); Application.DoEvents();
+                                Check(session.DrawMode==-1 && session.Activation.Open,"first Escape did not select");
+                                HostKey(drawing,Keys.Escape); HostKey(drawing,Keys.Escape,up:true);
+                                Check(!session.Activation.Open,"rapid second Escape was swallowed");
+                                Tap(drawing,Keys.D); Tap(drawing,Keys.D);
+                                Tap(drawing,Keys.D1); Check(session.TextPen.TextColorOverride.HasValue,"production style key did not run");
+                                drawing.BeginFileDrag(); _forwarded=0;
+                                Tap(drawing,Keys.C); Tap(drawing,Keys.D); Tap(drawing,Keys.D);
+                                Check(session.DrawMode==5 && _forwarded==3,"file drag keys intercepted"); drawing.EndFileDrag();
+                                text.Focus(); Tap(text,Keys.O); Check(session.DrawMode==5,"text focus changed tool"); drawing.Focus();
+                                // Missed notification: key must reach GH while the hook remains attached
+                                // until the deferred refresh, even on the direct HWND path.
+                                enabled=false; _forwarded=0;
+                                HostKey(drawing,Keys.D);
+                                Check(_forwarded==1 && CanvasDrawingShortcut.RegistrationCount(drawing)==1,"stale gate swallowed key or detached within WndProc");
+                                HostKey(drawing,Keys.D,up:true); Application.DoEvents();
+                                Check(CanvasDrawingShortcut.RegistrationCount(drawing)==0 && !session.Activation.Open,"gate-off hook/filter or strip retained");
+                                _forwarded=0; Tap(drawing,Keys.R); Tap(drawing,Keys.D);
+                                Check(_forwarded==2,"disabled gate intercepted letters/D");
+                            }
+                            finally
+                            {
+                                controller.Dispose();
+                                Check(CanvasDrawingShortcut.RegistrationCount(drawing)==0,"dispose retained hook/filter");
+                                _routingCanvas=null; form.Controls.Remove(drawing); canvas.Focus();
+                            }
+                        }
+                    });
                     using (var a = CanvasDrawingShortcut.Register(canvas))
                     using (var b = CanvasDrawingShortcut.Register(canvas))
                     {
-                        Run("component gate and DD route fresh tools, Escape, text focus and file drag", () =>
-                        {
-                            using(var host=new Grasshopper.GUI.Canvas.GH_Canvas())
-                            {
-                                var controller=CanvasAnnotationController.Attach(host); var session=controller.Session;
-                                int calls=0; bool dragging=false, enabled=false;
-                                var enabler=new HopperDrawComponent();
-                                bool Gate()=>enabled && DrawingGate.Enabled(new[]{enabler});
-                                a.Command=key=>
-                                {
-                                    if (!ToolShortcut.Allowed(MouseButtons.None,canvas.Focused,false,false,dragging)) { session.Activation.ResetGesture(); return false; }
-                                    if (key==Keys.Escape && session.DrawMode<0) return session.Activation.EscapeSelect();
-                                    return session.Activation.Route(key,Gate(),Environment.TickCount,SystemInformation.DoubleClickTime,
-                                        mode=> { calls++; session.ToolKey(mode); },mode=> { calls++; session.SetTool(mode); });
-                                };
-                                foreach(var key in new[]{Keys.R,Keys.O,Keys.L,Keys.C,Keys.P,Keys.T,Keys.V,Keys.D,Keys.D}) Tap(canvas,key);
-                                Check(calls==0 && _forwarded==9,"ungated tool letters or D were intercepted");
-                                enabled=true; _forwarded=0;
-                                Tap(canvas,Keys.R); Check(calls==0 && _forwarded==1,"closed strip intercepted tool letters");
-                                _forwarded=_characters=0;
-                                Down(canvas,Keys.D); Down(canvas,Keys.D,true); Up(canvas,Keys.D); Application.DoEvents();
-                                Check(!session.Activation.Open && calls==0,"held D opened strip");
-                                Tap(canvas,Keys.D); Check(session.Activation.Open && session.DrawMode==2 && calls==1,"DD did not start Rectangle");
-                                Down(canvas,Keys.R); Application.DoEvents();
-                                SendMessage(canvas.Handle,0x215,IntPtr.Zero,IntPtr.Zero);
-                                Down(canvas,Keys.R,true); Up(canvas,Keys.R); Application.DoEvents();
-                                Check(session.DrawMode==2 && session.Locked && calls==2 && _forwarded==0 && _characters==0,"tool key repeated or leaked");
-                                Tap(canvas,Keys.R); Check(!session.Locked && calls==3,"fresh second key did not unlock");
-                                foreach(var key in new[]{Keys.O,Keys.L,Keys.C,Keys.P,Keys.T,Keys.V}) Tap(canvas,key);
-                                Check(session.DrawMode==-1 && calls==9,"tools did not route");
-                                Tap(canvas,Keys.Escape); Check(!session.Activation.Open,"Escape in Select did not close strip");
-                                Tap(canvas,Keys.D); Tap(canvas,Keys.D); Check(session.DrawMode==5,"DD forgot last tool");
-                                session.SetTool(-1); Tap(canvas,Keys.Escape); Check(!session.Activation.Open,"Select button then Escape did not close strip");
-                                Tap(canvas,Keys.D); Tap(canvas,Keys.D);
-                                int before=calls;
-                                dragging=true; Tap(canvas,Keys.C); Tap(canvas,Keys.D); Tap(canvas,Keys.D);
-                                Check(calls==before && _forwarded==3,"file drag keys were intercepted"); dragging=false;
-                                text.Focus(); Tap(text,Keys.O); Check(calls==before,"text control stole a tool key"); canvas.Focus();
-                                enabler.Locked=true; Tap(canvas,Keys.R); Tap(canvas,Keys.D); Tap(canvas,Keys.D);
-                                Check(calls==before && !session.Activation.Open,"disabled enabler admitted drawing");
-                                foreach(var allowed in new[]{
-                                    ToolShortcut.Allowed(MouseButtons.Left,true,false,false,false),
-                                    ToolShortcut.Allowed(MouseButtons.None,false,false,false,false),
-                                    ToolShortcut.Allowed(MouseButtons.None,true,true,false,false),
-                                    ToolShortcut.Allowed(MouseButtons.None,true,false,true,false)}) Check(!allowed,"guard admitted native input");
-                                controller.Dispose(); a.Command=null;
-                            }
-                        }, a);
                         Run("inline editor bypasses hostile KeyPreview and menus while letters and editing stay native", () =>
                         {
                             int previews = 0, native = 0, commands = 0;

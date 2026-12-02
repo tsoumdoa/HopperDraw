@@ -266,7 +266,7 @@ namespace hopperdraw
         }
 
         protected override void Render(GH_Canvas canvas, Graphics graphics, GH_CanvasChannel channel) =>
-            Draw(graphics, channel, canvas?.Viewport.Zoom ?? 1, DrawingGate.CanEdit(canvas?.Document));
+            Draw(graphics, channel, canvas?.Viewport.Zoom ?? 1, Selected && channel == GH_CanvasChannel.Overlay && DrawingGate.CanEdit(canvas?.Document));
 
         internal void DrawBehindWires(Graphics graphics, float zoom)
         {

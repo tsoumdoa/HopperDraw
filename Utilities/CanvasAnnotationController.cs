@@ -17,17 +17,25 @@ namespace hopperdraw
         private static readonly Dictionary<GH_Canvas, CanvasAnnotationController> Controllers = new Dictionary<GH_Canvas, CanvasAnnotationController>();
         private readonly GH_Canvas _canvas;
         private CanvasDrawingShortcut.Registration _hook;
-        private HopperDrawComponent[] _enablers = Array.Empty<HopperDrawComponent>();
-        private bool _enabled;
+        private DrawingGate.DocumentState _gate;
+        private readonly Func<bool> _gateOverride;
+        internal bool GateEligible => _gateOverride?.Invoke() ?? DrawingGate.CanEdit(_canvas.Document);
+        private bool _enabled, _gateRefreshPending;
         private void ObserveGate()
         {
-            foreach (var component in _enablers) component.ObjectChanged -= GateObjectChanged;
-            _enablers = _canvas.Document?.Objects.OfType<HopperDrawComponent>().ToArray() ?? Array.Empty<HopperDrawComponent>();
-            foreach (var component in _enablers) { component.ObjectChanged += GateObjectChanged; component.UpdateRemarks(); }
+            if (_gate != null) _gate.Changed -= RefreshGate;
+            _gate = DrawingGate.Observe(_canvas.Document);
+            if (_gate != null) _gate.Changed += RefreshGate;
             RefreshGate();
         }
-        private void GateObjectChanged(IGH_DocumentObject sender, GH_ObjectChangedEventArgs e) => RefreshGate();
-        private void RefreshGate()
+        // Never release the NativeWindow while its WndProc is passing a key through.
+        private void QueueGateRefresh()
+        {
+            if (_gateRefreshPending || _disposed || _canvas.IsDisposed || !_canvas.IsHandleCreated) return;
+            _gateRefreshPending = true;
+            _canvas.BeginInvoke(new Action(() => { _gateRefreshPending = false; if (!_disposed) RefreshGate(); }));
+        }
+        internal void RefreshGate()
         {
             bool enabled = Session.Eligible;
             if (enabled == _enabled) return;
@@ -424,10 +432,12 @@ namespace hopperdraw
         }
         // One physical Escape can arrive through both the HWND/editor route and Rhino's EscapeKeyPressed.
         private int _lastEscapeTick = Environment.TickCount - 10000, _textEndedTick = Environment.TickCount - 10000;
-        private bool FreshEscape()
+        private bool FreshEscape(bool hwnd = false)
         {
             int now = Environment.TickCount;
-            if (unchecked((uint)(now - _lastEscapeTick)) < 250) return false;
+            // The HWND router already removes repeats/duplicate WinForms delivery per
+            // key-down. Every new HWND call is a real press, even a very rapid second Esc.
+            if (!hwnd && unchecked((uint)(now - _lastEscapeTick)) < 250) return false;
             _lastEscapeTick = now; return true;
         }
         [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetFocus();
@@ -478,7 +488,7 @@ namespace hopperdraw
                     }
                     if (!CanvasOwnsKeyboard() || unchecked((uint)(Environment.TickCount - _textEndedTick)) < 250) return;
                     if (!_canvas.Focused) _canvas.Focus(); // later keys (tool keys) route through the canvas again
-                    if (Command(Keys.Escape)) _canvas.Invalidate();
+                    if (Command(Keys.Escape, false)) _canvas.Invalidate();
                 }
                 catch (Exception ex) { System.Diagnostics.Debug.WriteLine("HopperDraw Escape skipped: " + ex); }
             }));
@@ -493,11 +503,11 @@ namespace hopperdraw
         private readonly AnnotationToolStrip _tools;
         internal DrawingSession DrawingOwner => Session.HasTool && Session.Eligible ? Session : null;
         internal NativeShapeObject[] Selected => _canvas.Document?.Objects.OfType<NativeShapeObject>().Where(o => o.Attributes.Selected && !o.IsOpaque).ToArray() ?? new NativeShapeObject[0];
-        internal static CanvasAnnotationController Attach(GH_Canvas canvas)
+        internal static CanvasAnnotationController Attach(GH_Canvas canvas, Func<bool> gate = null)
         {
             if (canvas == null || canvas.IsDisposed) return null;
             if (!Controllers.TryGetValue(canvas, out var controller))
-            { controller = new CanvasAnnotationController(canvas); Controllers.Add(canvas, controller); }
+            { controller = new CanvasAnnotationController(canvas, gate); Controllers.Add(canvas, controller); }
             return controller;
         }
         internal static void Detach(GH_Canvas canvas) { if (Controllers.TryGetValue(canvas, out var controller)) controller.Dispose(); }
@@ -507,9 +517,9 @@ namespace hopperdraw
             var controller=Attach(canvas);
             if (controller != null && obj.Shape is TextShape text && !obj.IsOpaque) controller.BeginText(controller.Session,text,false);
         }
-        private CanvasAnnotationController(GH_Canvas canvas)
+        private CanvasAnnotationController(GH_Canvas canvas, Func<bool> gate)
         {
-            _canvas=canvas; Session=new DrawingSession(canvas,this);
+            _canvas=canvas; _gateOverride=gate; Session=new DrawingSession(canvas,this);
             try
             {
             _hints=new AnnotationHintClock(() => { if(!canvas.IsDisposed) { UpdateHints(); canvas.Invalidate(); } });
@@ -545,8 +555,8 @@ namespace hopperdraw
             _textEpoch++; EndText(false); Lost();
             if(_textDocument!=null) { _textDocument.UndoStateChanged-=TextUndoChanged; _textDocument.ObjectsAdded-=ObjectsChanged; _textDocument.ObjectsDeleted-=ObjectsChanged; }
             _textDocument=null; _hook?.Dispose(); Controllers.Remove(_canvas);
-            foreach (var component in _enablers) component.ObjectChanged -= GateObjectChanged;
-            _enablers = Array.Empty<HopperDrawComponent>();
+            if (_gate != null) _gate.Changed -= RefreshGate;
+            _gate = null;
             _canvas.DragEnter-=DragEntered; _canvas.DragLeave-=DragLeft; _canvas.DragDrop-=DragDropped;
             _canvas.DocumentChanged-=DocumentChanged; _canvas.ViewportChanged-=ViewportChanged;
             _canvas.Disposed-=Disposed; _canvas.MouseMove-=Hover; _canvas.Resize-=CanvasResized;
@@ -606,19 +616,21 @@ namespace hopperdraw
             var hit=_canvas.Document?.RelevantObjectAtPoint(p,GH_RelevantObjectFilter.Attributes | GH_RelevantObjectFilter.Grips);
             return hit!=null && !(DrawingOwner!=null && hit.Object is NativeShapeObject);
         }
-        private bool Command(Keys data)
+        private bool Command(Keys data) => Command(data, true);
+        private bool Command(Keys data, bool hwnd)
         {
-            RefreshGate();
-            if (!Session.Eligible) return false;
+            bool eligible = Session.Eligible;
+            if (eligible != _enabled) { QueueGateRefresh(); return false; }
+            if (!eligible) return false;
             var key=data & Keys.KeyCode; var mods=data & Keys.Modifiers;
-            if(key==Keys.Escape && _bar.FlyoutOpen) { if(FreshEscape()) _bar.CloseFlyout(); return true; }
+            if(key==Keys.Escape && _bar.FlyoutOpen) { if(FreshEscape(hwnd)) _bar.CloseFlyout(); return true; }
             if(_text!=null)
             {
                 if(key!=Keys.Escape && data!=(Keys.Control|Keys.Enter)) return false;
-                if(key!=Keys.Escape || FreshEscape()) { EndText(true,true); if(key==Keys.Escape) Session.ExitDrawing(); } return true;
+                if(key!=Keys.Escape || FreshEscape(hwnd)) { EndText(true,true); if(key==Keys.Escape) Session.ExitDrawing(); } return true;
             }
             if(!Session.Eligible || !_canvas.ModifiersEnabled || _canvas.RecordPreviewBoundary || _canvas.ActiveWidget!=null || _canvas.ActiveObject!=null) return false;
-            if(key==Keys.Escape && _canvas.Document.PreviewBoundary!=null) return false;
+            if(key==Keys.Escape && _canvas.Document?.PreviewBoundary!=null) return false;
             if(ToolShortcut.Allowed(Control.MouseButtons,_canvas.Focused,CanvasDrawingShortcut.MenuActive,_canvas.ActiveInteraction!=null,_externalDrag))
             {
                 if(Session.Activation.Route(data,Session.Eligible,Environment.TickCount,SystemInformation.DoubleClickTime,Session.ToolKey,Session.SetTool)) { FeedbackChanged(); return true; }
@@ -626,17 +638,17 @@ namespace hopperdraw
             }
             else Session.Activation.ResetGesture();
             if(_canvas.ActiveInteraction is AnnotationInteraction active)
-            { if(key==Keys.Escape) { if(!FreshEscape()) return true; active.Cancel(); _canvas.ActiveInteraction=null; Session.ExitDrawing(); return true; } return false; }
+            { if(key==Keys.Escape) { if(!FreshEscape(hwnd)) return true; active.Cancel(); _canvas.ActiveInteraction=null; Session.ExitDrawing(); return true; } return false; }
             if(_canvas.ActiveInteraction!=null) return false;
             if(key==Keys.Escape && DrawingOwner!=null)
             {
-                if(!FreshEscape()) return true;
+                if(!FreshEscape(hwnd)) return true;
                 Session.ExitDrawing();
                 _canvas.Invalidate(); return true;
             }
             if(key==Keys.Escape && Session.Activation.Open)
             {
-                if(FreshEscape() && Session.Activation.EscapeSelect()) Session.CloseStrip();
+                if(FreshEscape(hwnd) && Session.Activation.EscapeSelect()) Session.CloseStrip();
                 return true;
             }
             if(DrawingOwner!=null && Session.Draft.Active && Session.DrawMode!=4 && mods==Keys.None && (key==Keys.Enter || key==Keys.Back))
