@@ -21,17 +21,10 @@ namespace hopperdraw
         }
         public override PointF[] GetPoints() => new[] { TopLeft.ToPointF(), new PointF((float)BottomRight.X,(float)TopLeft.Y),
             BottomRight.ToPointF(), new PointF((float)TopLeft.X,(float)BottomRight.Y) };
-        public override void Render(Graphics g, Pen pen, float thickness)
-        {
-            using (var boundary = AnnotationGeometry.Boundary(this))
-                if (boundary.PointCount > 0) g.DrawPath(pen,boundary);
-        }
-        public override (bool hit, int pointIndex) HitTest(PointF pt, float tolerance, float thickness)
-        {
-            var points = GetPoints();
-            for (int i=0;i<points.Length;i++) if (GeometryUtilities.Distance(pt,points[i]) <= tolerance) return (true,i);
-            return (AnnotationGeometry.HitLeaf(this,pt,tolerance,thickness),-1);
-        }
+        public override void Render(Graphics g, Pen pen, float thickness) =>
+            AnnotationGeometry.DrawBoundary(this, g, pen);
+        public override (bool hit, int pointIndex) HitTest(PointF pt, float tolerance, float thickness) =>
+            AnnotationGeometry.HitWithHandles(this, pt, tolerance, thickness);
         public override void Move(double dx, double dy) => SetBounds(new Point3d(TopLeft.X+dx,TopLeft.Y+dy,0),
             new Point3d(BottomRight.X+dx,BottomRight.Y+dy,0));
         public override void MovePoint(int pointIndex, Point3d newPos)
