@@ -81,10 +81,18 @@ namespace hopperdraw
         internal IReadOnlyList<NativeShapeObject> Objects { get; }
         internal IReadOnlyList<GH_Group> Groups { get; }
         internal Guid LegacyId { get; }
+        internal HopperDrawComponent Enabler { get; }
+        private IEnumerable<IGH_DocumentObject> AddedObjects => Objects.Cast<IGH_DocumentObject>().Concat(
+            Enabler == null ? Array.Empty<IGH_DocumentObject>() : new IGH_DocumentObject[] { Enabler });
 
-        internal LegacyImportPlan(LegacyPayload payload, Guid legacyId, IEnumerable<GH_Group> groups)
+        internal LegacyImportPlan(LegacyPayload payload, Guid legacyId, IEnumerable<GH_Group> groups,
+            bool hasEnabler = false, PointF pivot = default)
         {
             LegacyId = legacyId;
+            if (!hasEnabler)
+            {
+                Enabler = new HopperDrawComponent(); Enabler.CreateAttributes(); Enabler.Attributes.Pivot = pivot;
+            }
             // Successful conversion retains known leaf styles, but drops unknown envelope,
             // list and ChildrenExtensions fields; failed imports preserve the whole archive.
             Objects = payload.Shapes.Select(s =>
@@ -102,7 +110,7 @@ namespace hopperdraw
         {
             foreach (var group in Groups)
             {
-                foreach (var annotation in Objects) group.AddObject(annotation.InstanceGuid);
+                foreach (var annotation in AddedObjects) group.AddObject(annotation.InstanceGuid);
                 group.RemoveObject(LegacyId);
                 group.ExpireCaches();
             }
@@ -112,7 +120,7 @@ namespace hopperdraw
         {
             var record = new GH_UndoRecord("HopperDraw: Convert legacy annotations");
             record.AddAction(new GH_RemoveObjectAction(legacy));
-            foreach (var annotation in Objects) record.AddAction(new GH_AddObjectAction(annotation));
+            foreach (var annotation in AddedObjects) record.AddAction(new GH_AddObjectAction(annotation));
             foreach (var group in Groups) record.AddAction(new GH_GenericObjectAction(group));
             // Keep the shim (and its original archive) until every native object was added.
             // Roll back new objects and membership if any mutation fails. The undo record is pushed last,
@@ -121,7 +129,7 @@ namespace hopperdraw
             int legacyIndex = document.Objects.IndexOf(legacy);
             try
             {
-                foreach (var annotation in Objects)
+                foreach (var annotation in AddedObjects)
                     if (!document.AddObject(annotation, false)) throw new InvalidOperationException("Could not add annotation.");
                 ApplyGroups();
                 if (!document.RemoveObject(legacy, false)) throw new InvalidOperationException("Could not remove legacy component.");
@@ -137,11 +145,11 @@ namespace hopperdraw
                 }
                 foreach (var group in Groups)
                 {
-                    foreach (var annotation in Objects) group.RemoveObject(annotation.InstanceGuid);
+                    foreach (var annotation in AddedObjects) group.RemoveObject(annotation.InstanceGuid);
                     group.AddObject(LegacyId);
                     group.ExpireCaches();
                 }
-                foreach (var annotation in Objects)
+                foreach (var annotation in AddedObjects)
                     if (document.Objects.Contains(annotation)) document.RemoveObject(annotation, false);
                 throw;
             }

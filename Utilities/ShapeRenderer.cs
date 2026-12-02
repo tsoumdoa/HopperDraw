@@ -57,7 +57,7 @@ namespace hopperdraw
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine("HopperDraw ghost skipped: " + ex.Message); }
         }
 
-        private static void Outline(Graphics g, DrawShape shape, bool selected, float scale)
+        internal static void Outline(Graphics g, DrawShape shape, bool selected, float scale)
         {
             if (shape is OpaqueShape || Editing(shape)) return;
             using(var boundary=AnnotationGeometry.Boundary(shape))

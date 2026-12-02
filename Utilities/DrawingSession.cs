@@ -11,7 +11,9 @@ namespace hopperdraw
         internal readonly CanvasAnnotationController Controller;
         internal readonly AnnotationDraft Draft = new AnnotationDraft();
         internal DrawingSession(GH_Canvas canvas, CanvasAnnotationController controller) { Canvas = canvas; Controller = controller; }
-        internal bool Eligible => Canvas.Document != null && Environment.OSVersion.Platform == PlatformID.Win32NT;
+        internal bool Eligible => Controller.GateEligible;
+        internal readonly DrawingActivation Activation = new DrawingActivation();
+        internal void CloseStrip() { Activation.Close(); ExitDrawing(); }
         internal GH_Document OnPingDocument() => Canvas.Document;
         internal Color BorderColor => Color.Black;
         internal float LineThickness => 8;
@@ -38,6 +40,7 @@ namespace hopperdraw
         internal void SetTool(int mode)
         {
             if(!DrawingTool.Valid(mode)) return;
+            Activation.Remember(mode);
             Controller.EndEditing(true); Draft.Cancel(); DrawMode=mode; Redraw();
         }
         internal void ToolKey(int mode) { if(mode>=0 && DrawMode==mode) ToggleLock(); else SetTool(mode); }

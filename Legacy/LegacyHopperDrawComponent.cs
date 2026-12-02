@@ -120,7 +120,8 @@ namespace hopperdraw
             _conversionAttempted = true; // Set before any events/reentrancy.
             try
             {
-                var plan = new LegacyImportPlan(_payload, InstanceGuid, document.Objects.OfType<GH_Group>());
+                var plan = new LegacyImportPlan(_payload, InstanceGuid, document.Objects.OfType<GH_Group>(),
+                    document.Objects.OfType<HopperDrawComponent>().Any(), Attributes.Pivot);
                 plan.Apply(document, this);
                 RhinoApp.WriteLine("HopperDraw: converted " + plan.Objects.Count + " annotations from an older version. Save the file to keep them.");
             }

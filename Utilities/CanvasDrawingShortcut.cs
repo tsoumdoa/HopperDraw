@@ -17,6 +17,8 @@ namespace hopperdraw
         private const int SystemCharacterMessage = 0x106;
         private const int KillFocusMessage = 0x8;
         private static readonly Dictionary<Control, CanvasDrawingShortcut> Hooks = new Dictionary<Control, CanvasDrawingShortcut>();
+        // Each entry owns exactly one HWND hook and one Application message filter.
+        internal static int RegistrationCount(Control canvas) => Hooks.TryGetValue(canvas, out var hook) ? hook._owners.Count : 0;
         [DllImport("user32.dll")] private static extern bool TranslateMessage(ref Message message);
 
         [StructLayout(LayoutKind.Sequential)]

@@ -162,13 +162,16 @@ internal static class NativeShapeTests
                 foreach (bool onTop in new[] { false, true })
                 {
                     shape.OnTop = onTop;
-                    foreach (var channel in new[] { GH_CanvasChannel.Groups, GH_CanvasChannel.Objects, GH_CanvasChannel.Overlay })
+                    foreach (var channel in new[] { GH_CanvasChannel.Groups, GH_CanvasChannel.Wires, GH_CanvasChannel.Objects, GH_CanvasChannel.Overlay })
                     {
                         graphics.Clear(Color.White);
                         attributes.Draw(graphics, channel, zoom);
                         Program.Check((bitmap.GetPixel(100, 100).ToArgb() != Color.White.ToArgb()) ==
-                            (channel == (onTop ? GH_CanvasChannel.Overlay : GH_CanvasChannel.Groups)), "wrong native render channel");
+                            (onTop && channel == GH_CanvasChannel.Overlay), "wrong native render channel");
                     }
+                    graphics.Clear(Color.White);
+                    NativeAnnotationPainter.Draw(new[] { shape }, graphics, zoom);
+                    Program.Check((bitmap.GetPixel(100,100).ToArgb()!=Color.White.ToArgb()) == !onTop, "before-wires pass painted wrong layer");
                     Program.Check(attributes.IsPickRegion(new PointF(100, 100)) == onTop && attributes.IsMenuRegion(new PointF(100, 100)) == onTop, "interior layer picking failed");
                     Program.Check(attributes.IsPickRegion(new PointF(100, 20)) && attributes.IsMenuRegion(new PointF(100, 20)), "outline not picked");
                     Program.Check(attributes.IsPickRegion(new PointF(100, 20 - 6 - 3 / zoom)), "screen tolerance not scaled");
@@ -178,8 +181,26 @@ internal static class NativeShapeTests
                     Program.Check(Math.Abs(attributes.Bounds.Top - 14) < .001 && Math.Abs(attributes.Bounds.Right - 226) < .001, "stroke missing from bounds");
                 }
                 shape.OnTop = false; shape.Attributes.Selected = true; graphics.Clear(Color.White);
-                attributes.Draw(graphics, GH_CanvasChannel.Overlay, 1);
+                attributes.Draw(graphics, GH_CanvasChannel.Overlay, 1, true);
                 Program.Check(Enumerable.Range(12,16).Any(x => Enumerable.Range(12,16).Any(y => bitmap.GetPixel(x,y).ToArgb() != Color.White.ToArgb())), "selection handles missing");
+                graphics.Clear(Color.White);
+                attributes.Draw(graphics, GH_CanvasChannel.Overlay, 1, false);
+                Program.Check(bitmap.GetPixel(16,16).ToArgb()==Color.White.ToArgb(), "disabled gate painted edit handle");
+            }
+        });
+
+        Program.Test("before-wires painter respects projected zoom, tile clip and stable annotation order", () =>
+        {
+            var lower = Native(); var upper = Native(); upper.Shape.FillColor = Color.Red; upper.Shape.FillOpacity = 1;
+            foreach (float zoom in new[] { .25f, 1f, 2f })
+            using (var bitmap = new Bitmap(500,500))
+            using (var graphics = Graphics.FromImage(bitmap))
+            {
+                graphics.Clear(Color.White); graphics.ScaleTransform(zoom,zoom);
+                graphics.SetClip(new RectangleF(50,50,100,100));
+                NativeAnnotationPainter.Draw(new[] { lower,upper },graphics,zoom);
+                Program.Check(bitmap.GetPixel((int)(100*zoom),(int)(100*zoom)).ToArgb()==Color.Red.ToArgb(), "projection or paint order changed");
+                Program.Check(bitmap.GetPixel((int)(30*zoom),(int)(30*zoom)).ToArgb()==Color.White.ToArgb(), "export clip ignored");
             }
         });
 
@@ -237,6 +258,7 @@ internal static class NativeShapeTests
             {
                 using(var canvas=new GH_Canvas())
                 {
+                document.AddObject(new HopperDrawComponent(), false);
                 canvas.Document=document;
                 var owner=CanvasAnnotationController.Attach(canvas).Session;
                 foreach(var model in new DrawShape[] { Frame(), new EllipseShape(new Point3d(20,20,0),new Point3d(220,120,0)), new LineShape(new Point3d(0,0,0),new Point3d(100,0,0)),
@@ -384,8 +406,8 @@ internal static class NativeShapeTests
         var loader = typeof(GH_ComponentServer).GetMethod("LoadDocObject", BindingFlags.Instance | BindingFlags.NonPublic);
         // GH's compiled component proxy asks Rhino for its version; non-component native
         // objects/groups can register headless, but the shim's registration needs Rhino.
-        foreach (var type in new[] { typeof(NativeShapeObject), typeof(LegacyHopperDrawComponent), typeof(GH_Group) }
-            .Where(t => includeLegacy || t != typeof(LegacyHopperDrawComponent)))
+        foreach (var type in new[] { typeof(NativeShapeObject), typeof(LegacyHopperDrawComponent), typeof(HopperDrawComponent), typeof(GH_Group) }
+            .Where(t => includeLegacy || t != typeof(LegacyHopperDrawComponent) && t != typeof(HopperDrawComponent)))
         {
             var instance = (IGH_DocumentObject)Activator.CreateInstance(type);
             if (server.EmitObject(instance.ComponentGuid) == null) loader.Invoke(server, new object[] { type, info, default(GH_GuidConflictSolution) });

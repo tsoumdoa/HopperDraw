@@ -53,6 +53,7 @@ namespace hopperdraw
             if (IsOpaque) { menu.Items.Add(new ToolStripMenuItem(Diagnostic) { Enabled=false }); return true; }
             if (canvas == null || !ReferenceEquals(canvas.Document,OnPingDocument())) return true;
             var controller=CanvasAnnotationController.Attach(canvas);
+            if (!controller.Session.Eligible) return true;
             var selected=controller.Selected;
             if(!selected.Contains(this)) selected=new[]{this};
             AnnotationMenuBuilder.Selection(menu.Items,selected,controller.Session);
@@ -213,15 +214,19 @@ namespace hopperdraw
 
         internal int HandleAt(PointF point)
         {
-            if (!Selected || Owner.IsOpaque) return -1;
+            if (!Selected || Owner.IsOpaque || !DrawingGate.CanEdit(Owner.OnPingDocument())) return -1;
             PerformLayout();
-            var points = Owner.Shape.EditHandles;
-            for(int i=0;i<points.Length;i++) if(GeometryUtilities.Distance(point,points[i]) <= 6*PickScale) return i;
+            return FindHandle(Owner.Shape, point, PickScale);
+        }
+        internal static int FindHandle(DrawShape shape, PointF point, float scale)
+        {
+            var points = shape.EditHandles;
+            for(int i=0;i<points.Length;i++) if(GeometryUtilities.Distance(point,points[i]) <= 6*scale) return i;
             return -1;
         }
         public override GH_ObjectResponse RespondToMouseDoubleClick(GH_Canvas sender,GH_CanvasMouseEvent e)
         {
-            if(Environment.OSVersion.Platform==PlatformID.Win32NT && e.Button==MouseButtons.Left && Owner.Shape is TextShape && !Owner.IsOpaque)
+            if(DrawingGate.CanEdit(sender.Document) && e.Button==MouseButtons.Left && Owner.Shape is TextShape && !Owner.IsOpaque)
             { CanvasAnnotationController.EditNative(sender,Owner); return GH_ObjectResponse.Handled; }
             return GH_ObjectResponse.Ignore;
         }
@@ -261,9 +266,18 @@ namespace hopperdraw
         }
 
         protected override void Render(GH_Canvas canvas, Graphics graphics, GH_CanvasChannel channel) =>
-            Draw(graphics, channel, canvas?.Viewport.Zoom ?? 1);
+            Draw(graphics, channel, canvas?.Viewport.Zoom ?? 1, Selected && channel == GH_CanvasChannel.Overlay && DrawingGate.CanEdit(canvas?.Document));
 
-        internal void Draw(Graphics graphics, GH_CanvasChannel channel, float zoom)
+        internal void DrawBehindWires(Graphics graphics, float zoom)
+        {
+            if (Owner.OnTop || Owner.IsOpaque) return;
+            PerformLayout();
+            _scale = 1 / Math.Max(.01f, zoom);
+            // Graphics carries the current canvas or export-tile transform and clip.
+            if (graphics.IsVisible(Bounds)) ShapeRenderer.Render(graphics, Owner.Shape, Owner.BaseColor, Owner.BaseWidth);
+        }
+
+        internal void Draw(Graphics graphics, GH_CanvasChannel channel, float zoom, bool editingEnabled = false)
         {
             PerformLayout();
             _scale = 1 / Math.Max(.01f, zoom);
@@ -274,9 +288,13 @@ namespace hopperdraw
                         graphics.DrawRectangle(marker, Bounds.X, Bounds.Y, Bounds.Width, Bounds.Height);
                 return;
             }
-            if (channel == (Owner.OnTop ? GH_CanvasChannel.Overlay : GH_CanvasChannel.Groups))
+            if (Owner.OnTop && channel == GH_CanvasChannel.Overlay)
                 ShapeRenderer.Render(graphics, Owner.Shape, Owner.BaseColor, Owner.BaseWidth);
-            if (Selected && channel == GH_CanvasChannel.Overlay) ShapeRenderer.Handles(graphics,Owner.Shape,-1,true,_scale);
+            if (Selected && channel == GH_CanvasChannel.Overlay)
+            {
+                if (editingEnabled) ShapeRenderer.Handles(graphics,Owner.Shape,-1,true,_scale);
+                else ShapeRenderer.Outline(graphics,Owner.Shape,true,_scale);
+            }
         }
     }
 }

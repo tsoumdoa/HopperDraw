@@ -2,17 +2,23 @@
 
 ## PR-A: native objects
 
-- Use the tool strip or V/R/L/C/P/T keys to draw each tool including text; verify each new object is GH-selected.
+- Place Hopper Draw (Params / Util), press D D, then use the strip or V/R/O/L/C/P/T keys to draw each tool; verify each new object is GH-selected.
 - Ctrl+G immediately after a freehand stroke. Repeat after point selection, a generous window, and crossing selection for a horizontal two-point curve and a smoothed open stroke.
 - Move/nudge/group/copy/paste/delete; undo/redo; save/reopen. Check frame and stroke IDs resolve in GH groups after paste.
 - Behind wires: empty interiors allow GH window selection; a crossing box wholly inside the outline misses. Components and grips win picks.
 - Check On top and all shape styles. Open a future-format payload, save again and confirm its dashed placeholder survives unchanged.
 - Repeat native display/selection/move/group checks on Mac; drawing is unavailable.
 
-## PR-B: no component
+## Component gate and D D session
 
-- Open GH with the plugin loaded, including an empty document; the tool strip and V/R/L/C/P/T keys should draw without adding a component. Hide/show GH, create a second canvas and reopen documents: one session/strip per canvas.
-- Switch documents while drawing, dragging a handle or editing text. Old drafts/editors must cancel. Undo/redo, deletion and changes in native selection must refresh the style bar.
+- Without a Hopper Draw component (also with only disabled/locked ones), the strip is hidden and D D / V/R/O/L/C/P/T pass to GH/Rhino. Existing annotations display/select/move/group/copy/paste/delete/undo normally, with selection outlines but no edit handles or in-place text editor.
+- Place Hopper Draw (HD, Params / Util): no inputs/outputs, plugin-logo icon, D D message. D D opens the strip and starts Rectangle. One D or a held D must not open it; use the system double-click time. An intervening key, mouse action, focus loss or file drag breaks the gesture. Close and reopen: last-used tool is remembered in that canvas session.
+- With an enabled component, a bare D is consumed while waiting for the second D. With the strip closed, digits and Shift+digits still restyle selected annotations (stroke/text and fill respectively).
+- Escape in a tool returns to Select; Escape in Select closes the strip. Repeat using the strip's Select button, and while a draft/drag is active. One physical Escape must not close both tool and strip through duplicate Rhino/WinForms delivery. Two distinct rapid presses (under 250 ms apart) must still select then close.
+- With a component present and the strip closed, selected native handles and text editing still work. Add several enablers: any unlocked one enables; extras show a one-is-enough remark. Delete/disable the last one while drawing/dragging/editing: draft cancels, text commits, handles and strip disappear, style flyouts close, and subsequent keys are native. Re-enable/undo/redo: gate follows, strip stays closed.
+- Undo/redo away the final enabler while typing: verify the text editor aborts without recording another undo during undo/redo. Risk remains: this GH SDK exposes no public undo/redo-in-progress flag and sends UndoStateChanged after replay; an object-deletion event can close the gate earlier. Check undo/redo stacks and buffer behavior in Rhino.
+- Switch between documents with/without enabled components while drawing, dragging or typing. Old drafts/editors cancel; no old handles, cursor, strip, message filters or Escape hooks remain. Hide/show GH, close/reopen documents and create a second canvas: one session per canvas. View has no HopperDraw strip toggle or persisted visibility preference.
+- On Mac the component exists with a drawing-unavailable remark; native objects still display and support GH operations.
 - GH body move/nudge/Delete/group/copy/paste should work alone and mixed with components. A selected GH group alone must not become a style target.
 - Drag frame/curve/polyline/line handles and text-width handles; Shift snaps; Escape/focus loss rolls back. Undo/redo should never restore old pre-move positions or expire solutions.
 - Style mixed selections through the bar, keys and context menu; verify one undo record, preserved per-shape values and no-op suppression. Try all ten hatches, cloud edges and text fill/border.
@@ -23,8 +29,8 @@
 
 - Open a real 0.3.5-beta GH/GHX containing line, frame, polyline, curve/freehand and styled text. Include override/default colors, width multipliers, dash styles, hidden strokes, fills/opacity, all hatches/scale/background and clouds. Confirm one native object per leaf, original paint order/coordinates and Behind wires even when old DrawOrder was Above.
 - Include a Show=false/locked old component, wired inputs and persistent data. All its saved shapes must convert using the saved payload color/width. The old component and its incoming wires disappear only after conversion. Ordinary source objects remain.
-- Put the component into multiple GH groups alongside unrelated objects. Every annotation must join all those groups; the old component ID must disappear; other members remain. Nested legacy drawing containers flatten in paint order.
-- Repeat with file merge/import and paste, including pasting a legacy component twice into a document with already converted text. Edit either copied text: identities must be independent. The shim must be absent from the ribbon and search.
+- Put the component into multiple GH groups alongside unrelated objects. Every annotation and the new enabler must join all those groups; the old component ID must disappear; other members remain. Nested legacy drawing containers flatten in paint order.
+- Confirm conversion adds one new Hopper Draw at the old pivot in the same undo record; an existing new enabler (even disabled) suppresses another. Undo/redo restores/removes that enabler with the annotations. Repeat with file merge/import and paste, including pasting a legacy component twice into a document with already converted text. Edit either copied text: identities must be independent. The shim must be absent from the ribbon and search.
 - Open another file while the active canvas shows a different document; also disable the GH solver. After UI idle, that file must still convert and become modified. Check one unobtrusive command-line conversion notice per imported component and save/reopen: no shim, no repeat conversion.
 - Delete/close a document before its first idle and check no delayed conversion/error. Undo conversion first, then paste/merge, and redo both with an idle between each step. Check the restored shim waits while conversion redo is pending, no annotations duplicate, and all groups restore. Repeat after file open (conversion is the first undo record). Save with conversion undone and reopen: it imports once. Undo conversion then discard redo with another edit: it imports once again, and that new conversion record sits above the edit, so the next Ctrl+Z undoes the conversion rather than the edit (expected).
 - Open malformed, unsupported-version and missing-payload components. Confirm warning, no deletions/additions and unchanged payload after save/reopen. An unresolved legacy component must remain recoverable with a compatible plugin.
@@ -32,13 +38,19 @@
 
 ## PR-C: tool strip and one-shot tools
 
-- Top strip is present on empty and populated documents. Click each icon; canvas focus must stay put. Hide/show it in View, restart GH, and check the preference plus DPI scaling and canvas resize.
-- V/R/L/C/P/T switch tools from Select. Hold a key: no lock change or repeated action. Press the current key again: lock toggles. Draw each tool unlocked and locked; only unlocked tools return to Select, with one new GH-selected object.
+- Place Hopper Draw and press D D to open the strip on empty/populated documents. Click each icon; canvas focus must stay put. Close/reopen with Escape / D D, restart GH, and check DPI scaling and canvas resize.
+- With the strip open, V/R/O/L/C/P/T switch tools from Select. Hold a key: no lock change or repeated action. Press the current key again: lock toggles. Draw each tool unlocked and locked; only unlocked tools return to Select, with one new GH-selected object.
 - Line: first drag creates one segment; click-click-click then Enter creates an open polyline; endpoint click finishes; first-point click closes. Repeat double-click finish at zoom 25% and 200%; exactly one shape, no extra vertex/search, selection only after mouse-up.
 - A double-click on empty canvas in Select or with a one-point Line/Curve draft opens GH search. With a multi-point draft, it finishes and consumes both clicks. Escape cancels and selects, including while mouse is held.
 - Text click/drag opens the editor; Ctrl+Enter commits and returns to Select unless locked. Escape commits and returns to Select; blank new text creates nothing. Copy/paste two texts and edit the copy: the original must remain visible and unchanged.
 - While editing text or a menu, plain letters remain native. During a GH file drag, C still toggles cluster insertion. After all tool/number commands, no stray letters or key-ups reach Rhino.
 - Verify number stroke/text colors, Shift-number fills and 0 resets on both pens and native selections. The positional style-key grid and duplicate bottom tool buttons are gone; all styles remain available in the bar/menus.
+
+## Group backgrounds and image export
+
+- Draw filled and stroked annotations on Behind wires; create opaque GH groups before and after them, reorder/paste/undo both ways, and group the annotations themselves. Every shape must paint above all group backgrounds and below wires/components. On top remains above components. Behind-wires interior/outline picking is unchanged.
+- Check selection outlines and gated handles in Overlay at 25%, 100% and 200% zoom, including panned/cropped edges, hatches, text and clouds.
+- GH Capture / Export Hi-Res Image: include groups created after annotations, both layers, multiple export tiles and off-screen annotations. The exported image must retain annotations and their order; repeat without an enabler, with the strip closed, and on Mac. Check normal capture/screenshot too.
 
 ## Freehand diagnosis
 
