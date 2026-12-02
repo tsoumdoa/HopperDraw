@@ -9,12 +9,14 @@ using Grasshopper.Kernel;
 using Grasshopper.Kernel.Parameters;
 using Grasshopper.Kernel.Special;
 using Grasshopper.Kernel.Types;
+using Grasshopper.Kernel.Undo;
+using Grasshopper.Kernel.Undo.Actions;
 using hopperdraw;
 using Rhino.Geometry;
 
 internal static class LegacyImportTests
 {
-    // Also used by the fixture generator with the unmodified v1 serializer from 744baf6.
+    // Fixture inputs are also compiled against the complete, unchanged 744baf6 tree.
     internal static List<DrawShape> SourceShapes()
     {
         var shapes = new List<DrawShape> {
@@ -24,7 +26,8 @@ internal static class LegacyImportTests
             new CurveShape(new List<Point3d> { new Point3d(350, 100, 0), new Point3d(430, 120, 0), new Point3d(390, 220, 0) }, true),
             new CurveShape(Enumerable.Range(0, 16).Select(i => new Point3d(450 + i * 7.25, 140 + Math.Sin(i) * 20, 0)).ToList(), false),
             new TextShape { Text = "Legacy text Ω\nSecond line", Anchor = new Point3d(35.125, 300.5, 0), BoxWidth = 240.5,
-                StylePreset = TextStylePreset.Title, SizeMultiplier = 1.75, Bold = true, Italic = true, TextColorOverride = Color.FromArgb(211, 21, 87, 143) }
+                StylePreset = TextStylePreset.Title, SizeMultiplier = 1.75, Bold = true, Italic = true, TextColorOverride = Color.FromArgb(211, 21, 87, 143) },
+            new TextShape { Text = "Inherited base colour", Anchor = new Point3d(320, 310, 0), BoxWidth = 220 }
         };
         for (int i = 0; i < shapes.Count; i++)
         {
@@ -88,8 +91,11 @@ internal static class LegacyImportTests
                 // Native objects canonically store black/8 and fold legacy base style into each leaf.
                 var expected = ShapeSnapshot.Clone(source[i]);
                 if (!expected.OverrideColor.HasValue) expected.OverrideColor = Color.DarkSlateBlue;
+                if (expected is TextShape text && !text.TextColorOverride.HasValue) text.TextColorOverride = Color.DarkSlateBlue;
+                expected.PersistentId = plan.Objects[i].InstanceGuid;
                 expected.ThicknessMultiplier *= 12f / 8;
                 Program.Check(ShapeSnapshot.Fingerprint(plan.Objects[i].Shape) == ShapeSnapshot.Fingerprint(expected), "native mapping/order/coordinates changed at " + i);
+                Program.Check(!plan.Objects[i].Attributes.Bounds.IsEmpty, "native bounds must exist before document/group insertion");
                 Program.Check(!plan.Objects[i].OnTop, "legacy DrawOrder=1 must become Behind wires");
                 var raw = new GH_LooseChunk("Native"); plan.Objects[i].Write(raw);
                 var loaded = new NativeShapeObject(); loaded.Read(raw);
@@ -105,18 +111,17 @@ internal static class LegacyImportTests
             Program.Check(shim.Payload.Shapes.Select(ShapeSnapshot.Fingerprint).SequenceEqual(SourceShapes().Select(ShapeSnapshot.Fingerprint)), "group leaf order/styles changed");
         });
 
-        Program.Test("legacy paste remapping gives copied leaves fresh identities and preserves original failure payloads", () =>
+        Program.Test("repeated conversion plans bind fresh leaf identities to native instance GUIDs and preserve effective text ink", () =>
         {
             var shim = Load("v1-all-shapes");
-            var originals = shim.Payload.Shapes.Select(s => s.PersistentId).ToArray();
-            var old = shim.InstanceGuid; shim.Attributes.NewInstanceGuid();
-            shim.InstanceGuidsChanged(new SortedDictionary<Guid, Guid> { { old, shim.InstanceGuid } });
-            Program.Check(shim.Payload.Shapes.All(s => !originals.Contains(s.PersistentId)) &&
-                shim.Payload.Shapes.Select(s => s.PersistentId).Distinct().Count() == originals.Length, "copied shape identity collision");
-            var bad = Load("unsupported-version"); var before = new GH_LooseChunk("Before"); bad.Write(before);
-            bad.InstanceGuidsChanged(new SortedDictionary<Guid, Guid>());
-            var after = new GH_LooseChunk("After"); bad.Write(after);
-            Program.Check(ShapeSerializer.Capture(before.FindChunk("HopperDraw")).Serialize_Xml() == ShapeSerializer.Capture(after.FindChunk("HopperDraw")).Serialize_Xml(), "opaque remapping changed payload");
+            var first = new LegacyImportPlan(shim.Payload, shim.InstanceGuid, Array.Empty<GH_Group>());
+            var second = new LegacyImportPlan(shim.Payload, shim.InstanceGuid, Array.Empty<GH_Group>());
+            Program.Check(first.Objects.Concat(second.Objects).All(o => o.Shape.PersistentId == o.InstanceGuid), "native/leaf identity mismatch");
+            Program.Check(first.Objects.Concat(second.Objects).Select(o => o.Shape.PersistentId).Distinct().Count() == 2 * shim.Payload.Shapes.Count, "repeated import identity collision");
+            var inherited = (TextShape)first.Objects.Last().Shape;
+            Program.Check(!((TextShape)shim.Payload.Shapes.Last()).TextColorOverride.HasValue &&
+                (inherited.TextColorOverride ?? first.Objects.Last().BaseColor).ToArgb() == Color.DarkSlateBlue.ToArgb(), "inherited text ink lost");
+            Program.Check(first.Objects.Last().Shape.HasPaint(first.Objects.Last().BaseColor) == shim.Payload.Shapes.Last().HasPaint(shim.Payload.Color), "ghost visibility changed");
         });
 
         Program.Test("legacy group plan replaces membership in every containing GH group and preserves other members", () =>
@@ -173,21 +178,60 @@ internal static class LegacyImportTests
 
         if (!NativeShapeTests.DocumentAvailable())
             Console.WriteLine("SKIP (requires Rhino runtime): legacy idle scheduling, file open/merge/paste, removal, modified flag and no-repeat/undo safety; pure payload/native/group plan tested above.");
-        else Program.Test("legacy document mutation adds native objects, keeps groups, removes shim and marks modified", () =>
+        else Program.Test("conversion undo/redo restores archives and groups without importing duplicate annotations", () =>
         {
+            NativeShapeTests.RegisterTypes(true);
+            foreach (bool paste in new[] { false, true })
             using (var document = new GH_Document { Enabled = false })
             {
-                var shim = Load("v1-all-shapes"); var group = new GH_Group();
-                document.AddObject(shim, false); document.AddObject(group, false); group.AddObject(shim.InstanceGuid);
+                var shim = Load("v1-all-shapes"); var group = new GH_Group(); var other = new NativeShapeObject();
+                document.AddObject(other, false); document.AddObject(group, false);
+                group.AddObject(other.InstanceGuid);
+                // Model the paste/merge add record below the later idle conversion record.
+                document.AddObject(shim, false);
+                var pasteRecord = new GH_UndoRecord("Paste legacy", new GH_AddObjectAction(shim), new GH_GenericObjectAction(group));
+                group.AddObject(shim.InstanceGuid);
+                if (paste) document.UndoUtil.RecordEvent(pasteRecord);
+                int before = document.UndoServer.UndoCount;
                 document.IsModified = false;
                 shim.ImportOnIdle(null, EventArgs.Empty);
-                var converted = document.Objects.OfType<NativeShapeObject>().ToArray();
-                Program.Check(!document.Objects.Contains(shim) && converted.Length == SourceShapes().Count && document.IsModified, "document conversion");
-                Program.Check(group.ObjectIDs.SequenceEqual(converted.Select(o => o.InstanceGuid)), "document groups");
-                // Reinsert the same instance, then restore an archive as an undo reader would.
-                document.AddObject(shim, false); Fixture("v1-all-shapes").ExtractObject(shim, "Legacy");
-                shim.ImportOnIdle(null, EventArgs.Empty);
-                Program.Check(document.Objects.Contains(shim) && document.Objects.OfType<NativeShapeObject>().Count() == converted.Length, "restored instance converted twice");
+                var ids = document.Objects.OfType<NativeShapeObject>().Where(o => o != other).Select(o => o.InstanceGuid).ToArray();
+                Program.Check(!document.Objects.Contains(shim) && ids.Length == SourceShapes().Count && document.IsModified, "document conversion");
+                Program.Check(document.UndoServer.UndoCount == before + 1, "conversion must have one undo record");
+                Program.Check(ids.All(id => group.ObjectIDs.Contains(id)) && group.ObjectIDs.Contains(other.InstanceGuid), "converted groups");
+                for (int repeat = 0; repeat < 3; repeat++)
+                {
+                    document.UndoServer.PerformUndo();
+                    var restored = document.Objects.OfType<LegacyHopperDrawComponent>().Single();
+                    restored.ImportOnIdle(null, EventArgs.Empty);
+                    Program.Check(document.Objects.OfType<NativeShapeObject>().Count() == 1 && group.ObjectIDs.Contains(restored.InstanceGuid), "conversion undo/idle duplicated or lost group");
+                    // Save/reopen with conversion undone has only the original payload, so a
+                    // fresh document (no redo history) must safely convert it once.
+                    var saved = new GH_LooseChunk("Undone"); restored.Write(saved);
+                    using (var reopened = new GH_Document { Enabled = false })
+                    {
+                        var loaded = new LegacyHopperDrawComponent(); loaded.Read(saved); reopened.AddObject(loaded, false);
+                        loaded.ImportOnIdle(null, EventArgs.Empty);
+                        Program.Check(!reopened.Objects.OfType<LegacyHopperDrawComponent>().Any() && reopened.Objects.Count == ids.Length, "reopened undone conversion");
+                    }
+                    if (paste)
+                    {
+                        document.UndoServer.PerformUndo();
+                        Program.Check(!document.Objects.OfType<LegacyHopperDrawComponent>().Any(), "paste undo");
+                        document.UndoServer.PerformRedo();
+                        var pasted = document.Objects.OfType<LegacyHopperDrawComponent>().Single();
+                        pasted.ImportOnIdle(null, EventArgs.Empty);
+                        Program.Check(document.Objects.OfType<NativeShapeObject>().Count() == 1, "paste redo converted before conversion redo");
+                    }
+                    document.UndoServer.PerformRedo();
+                    Program.Check(!document.Objects.OfType<LegacyHopperDrawComponent>().Any() &&
+                        document.Objects.OfType<NativeShapeObject>().Where(o => o != other).Select(o => o.InstanceGuid).OrderBy(id => id).SequenceEqual(ids.OrderBy(id => id)), "redo changed or duplicated native objects");
+                    Program.Check(ids.All(id => group.ObjectIDs.Contains(id)) && group.ObjectIDs.Contains(other.InstanceGuid), "redo groups");
+                }
+                document.UndoServer.PerformUndo();
+                document.UndoServer.ClearRedo(); // An independent edit abandons conversion redo.
+                document.Objects.OfType<LegacyHopperDrawComponent>().Single().ImportOnIdle(null, EventArgs.Empty);
+                Program.Check(!document.Objects.OfType<LegacyHopperDrawComponent>().Any() && document.Objects.OfType<NativeShapeObject>().Count() == ids.Length + 1, "discarded redo blocked safe fresh conversion");
             }
         });
     }

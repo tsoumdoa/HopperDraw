@@ -368,7 +368,7 @@ internal static class NativeShapeTests
         public override string AssemblyVersion => "1.0.0";
     }
 
-    private static void RegisterTypes(bool includeLegacy = false)
+    internal static void RegisterTypes(bool includeLegacy = false)
     {
         // Headless processes don't run Rhino's GHA scan. Exercise its actual registration method
         // instead of replacing EmitObject or mocking document serialization. Production needs none of this.

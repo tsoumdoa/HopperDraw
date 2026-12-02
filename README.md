@@ -51,7 +51,10 @@ merged or pasted. Converted annotations use Behind wires and keep their styles,
 canvas positions, drawing order and GH group membership, including drawings
 previously hidden by Show. Save the file to keep the conversion. Unreadable or
 unsupported legacy payloads remain in a hidden legacy component with a warning,
-and survive saving unchanged.
+and survive saving unchanged. Conversion has its own undo record: undo restores the
+legacy component, then a second undo can reverse paste/merge. Redo restores the
+same annotations and groups. Saving with conversion undone and reopening imports
+the original payload again.
 
 Windows drawing is supported. Mac drawing is unavailable in this stage; native
 objects can still display, select, move and group through Grasshopper (live Mac

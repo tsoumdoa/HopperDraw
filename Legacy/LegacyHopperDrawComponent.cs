@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using GH_IO.Serialization;
@@ -10,7 +9,7 @@ using Rhino;
 namespace hopperdraw
 {
     /// <summary>Permanent, hidden loader for the pre-native component GUID. Never draws.</summary>
-    public sealed class LegacyHopperDrawComponent : GH_Component, IGH_InstanceGuidDependent
+    public sealed class LegacyHopperDrawComponent : GH_Component
     {
         public static readonly Guid TypeId = new Guid("D2E3F4A5-B6C7-8901-2345-67890ABCDEF0");
         private GH_LooseChunk _originalPayload;
@@ -42,13 +41,6 @@ namespace hopperdraw
 
         protected override void RegisterOutputParams(GH_OutputParamManager p) { }
         protected override void SolveInstance(IGH_DataAccess data) => ReportWarning();
-
-        public void InstanceGuidsChanged(SortedDictionary<Guid, Guid> map)
-        {
-            // GH remaps component/group IDs during paste/merge, before idle. Keep copied text
-            // identities distinct from annotations already converted in the destination.
-            if (_payload != null) ShapeSerializer.RegenerateIds(_payload.Shapes);
-        }
 
         private void ReportWarning()
         {
@@ -120,9 +112,12 @@ namespace hopperdraw
             var document = OnPingDocument();
             if (document == null || !document.Objects.Contains(this)) { StopWaiting(); return; }
             if (document.SolutionDepth != 0 || document.SolutionState == GH_ProcessStep.Process) return;
+            // Leave the callback pending: redo replays the existing native objects. If an
+            // edit discards redo instead, the now-unconverted shim may safely import again.
+            if (LegacyConversionHistory.HasPendingRedo(document, InstanceGuid)) return;
             StopWaiting();
             if (_conversionAttempted || _payload == null) return;
-            _conversionAttempted = true; // Set before any events/reentrancy; no conversion undo is recorded.
+            _conversionAttempted = true; // Set before any events/reentrancy.
             try
             {
                 var plan = new LegacyImportPlan(_payload, InstanceGuid, document.Objects.OfType<GH_Group>());

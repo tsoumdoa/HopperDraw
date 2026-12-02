@@ -2,9 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using GH_IO.Serialization;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Special;
+using Grasshopper.Kernel.Undo;
+using Grasshopper.Kernel.Undo.Actions;
 
 namespace hopperdraw
 {
@@ -82,8 +85,16 @@ namespace hopperdraw
         internal LegacyImportPlan(LegacyPayload payload, Guid legacyId, IEnumerable<GH_Group> groups)
         {
             LegacyId = legacyId;
-            // Conversion is data-only: GH can lay out the objects when it next displays them.
-            Objects = payload.Shapes.Select(s => new NativeShapeObject(ShapeSnapshot.Clone(s), payload.Color, payload.Width, deferLayout: true)).ToArray();
+            // Successful conversion retains known leaf styles, but drops unknown envelope,
+            // list and ChildrenExtensions fields; failed imports preserve the whole archive.
+            Objects = payload.Shapes.Select(s =>
+            {
+                var annotation = new NativeShapeObject(ShapeSnapshot.Clone(s), payload.Color, payload.Width);
+                var shape = ShapeSnapshot.Clone(annotation.Shape);
+                shape.PersistentId = annotation.InstanceGuid;
+                annotation.ReplaceShape(shape, false);
+                return annotation;
+            }).ToArray();
             Groups = groups.Where(g => g.ObjectIDs.Contains(legacyId)).ToArray();
         }
 
@@ -99,6 +110,10 @@ namespace hopperdraw
 
         internal void Apply(GH_Document document, LegacyHopperDrawComponent legacy)
         {
+            var record = new GH_UndoRecord("HopperDraw: Convert legacy annotations");
+            record.AddAction(new GH_RemoveObjectAction(legacy));
+            foreach (var annotation in Objects) record.AddAction(new GH_AddObjectAction(annotation));
+            foreach (var group in Groups) record.AddAction(new GH_GenericObjectAction(group));
             // Keep the shim (and its original archive) until every native object was added.
             // Roll back new objects and membership if any mutation fails.
             try
@@ -107,10 +122,15 @@ namespace hopperdraw
                     if (!document.AddObject(annotation, false)) throw new InvalidOperationException("Could not add annotation.");
                 ApplyGroups();
                 if (!document.RemoveObject(legacy, false)) throw new InvalidOperationException("Could not remove legacy component.");
+                var recordId = document.UndoUtil.RecordEvent(record);
+                if (recordId == Guid.Empty)
+                    throw new InvalidOperationException("Could not record legacy conversion undo.");
+                LegacyConversionHistory.Record(document, LegacyId, recordId);
                 document.IsModified = true;
             }
             catch
             {
+                if (!document.Objects.Contains(legacy)) document.AddObject(legacy, false);
                 foreach (var group in Groups)
                 {
                     foreach (var annotation in Objects) group.RemoveObject(annotation.InstanceGuid);
@@ -122,5 +142,22 @@ namespace hopperdraw
                 throw;
             }
         }
+    }
+
+    // GH reconstructs fresh objects for undo/redo. Identify the pending conversion by
+    // document-object GUID so a restored/pasted shim waits for its existing redo record.
+    // This guard is only undo history, never saved: reopening an undone conversion can
+    // safely import again because undo removed all its native annotations first.
+    internal static class LegacyConversionHistory
+    {
+        private static readonly ConditionalWeakTable<GH_Document, Dictionary<Guid, Guid>> Records =
+            new ConditionalWeakTable<GH_Document, Dictionary<Guid, Guid>>();
+
+        internal static void Record(GH_Document document, Guid legacyId, Guid recordId) =>
+            Records.GetOrCreateValue(document)[legacyId] = recordId;
+
+        internal static bool HasPendingRedo(GH_Document document, Guid legacyId) =>
+            Records.TryGetValue(document, out var records) && records.TryGetValue(legacyId, out var recordId) &&
+            document.UndoServer.RedoGuids.Contains(recordId);
     }
 }
