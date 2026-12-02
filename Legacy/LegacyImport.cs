@@ -115,22 +115,26 @@ namespace hopperdraw
             foreach (var annotation in Objects) record.AddAction(new GH_AddObjectAction(annotation));
             foreach (var group in Groups) record.AddAction(new GH_GenericObjectAction(group));
             // Keep the shim (and its original archive) until every native object was added.
-            // Roll back new objects and membership if any mutation fails.
+            // Roll back new objects and membership if any mutation fails. The undo record is pushed last,
+            // after every step that can throw (including ModifiedChanged handlers), so a rollback never
+            // leaves a record pointing at objects that are no longer there.
+            int legacyIndex = document.Objects.IndexOf(legacy);
             try
             {
                 foreach (var annotation in Objects)
                     if (!document.AddObject(annotation, false)) throw new InvalidOperationException("Could not add annotation.");
                 ApplyGroups();
                 if (!document.RemoveObject(legacy, false)) throw new InvalidOperationException("Could not remove legacy component.");
-                var recordId = document.UndoUtil.RecordEvent(record);
-                if (recordId == Guid.Empty)
-                    throw new InvalidOperationException("Could not record legacy conversion undo.");
-                LegacyConversionHistory.Record(document, LegacyId, recordId);
                 document.IsModified = true;
             }
             catch
             {
-                if (!document.Objects.Contains(legacy)) document.AddObject(legacy, false);
+                if (!document.Objects.Contains(legacy))
+                {
+                    // Restore the original draw order.
+                    if (legacyIndex >= 0 && legacyIndex <= document.ObjectCount) document.AddObject(legacy, false, legacyIndex);
+                    else document.AddObject(legacy, false);
+                }
                 foreach (var group in Groups)
                 {
                     foreach (var annotation in Objects) group.RemoveObject(annotation.InstanceGuid);
@@ -141,6 +145,7 @@ namespace hopperdraw
                     if (document.Objects.Contains(annotation)) document.RemoveObject(annotation, false);
                 throw;
             }
+            LegacyConversionHistory.Record(document, LegacyId, document.UndoUtil.RecordEvent(record));
         }
     }
 
