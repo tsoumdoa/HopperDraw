@@ -17,7 +17,18 @@
 - Drag frame/curve/polyline/line handles and text-width handles; Shift snaps; Escape/focus loss rolls back. Undo/redo should never restore old pre-move positions or expire solutions.
 - Style mixed selections through the bar, keys and context menu; verify one undo record, preserved per-shape values and no-op suppression. Try all ten hatches, cloud edges and text fill/border.
 - Double-click text outlines; use Edit text for borderless Behind wires text; commit/cancel, blank placement, blank existing text deletion and undo.
-- Confirm old component annotations are unsupported. Confirm future payload placeholders survive save and cannot move. Repeat native operations on Mac; drawing is explicitly unavailable.
+- Confirm old format-1 component annotations convert automatically to Behind wires native objects, with styles, positions, order and GH groups kept. Save/reopen to keep the conversion. Confirm future payload placeholders survive save and cannot move. Repeat native operations on Mac; drawing is explicitly unavailable.
+
+## Legacy import (permanent compatibility shim)
+
+- Open a real 0.3.5-beta GH/GHX containing line, frame, polyline, curve/freehand and styled text. Include override/default colors, width multipliers, dash styles, hidden strokes, fills/opacity, all hatches/scale/background and clouds. Confirm one native object per leaf, original paint order/coordinates and Behind wires even when old DrawOrder was Above.
+- Include a Show=false/locked old component, wired inputs and persistent data. All its saved shapes must convert using the saved payload color/width. The old component and its incoming wires disappear only after conversion. Ordinary source objects remain.
+- Put the component into multiple GH groups alongside unrelated objects. Every annotation must join all those groups; the old component ID must disappear; other members remain. Nested legacy drawing containers flatten in paint order.
+- Repeat with file merge/import and paste, including pasting a legacy component twice into a document with already converted text. Edit either copied text: identities must be independent. The shim must be absent from the ribbon and search.
+- Open another file while the active canvas shows a different document; also disable the GH solver. After UI idle, that file must still convert and become modified. Check one unobtrusive command-line conversion notice per imported component and save/reopen: no shim, no repeat conversion.
+- Delete/close a document before its first idle and check no delayed conversion/error. Undo conversion first, then paste/merge, and redo both with an idle between each step. Check the restored shim waits while conversion redo is pending, no annotations duplicate, and all groups restore. Repeat after file open (conversion is the first undo record). Save with conversion undone and reopen: it imports once. Undo conversion then discard redo with another edit: it imports once again, and that new conversion record sits above the edit, so the next Ctrl+Z undoes the conversion rather than the edit (expected).
+- Open malformed, unsupported-version and missing-payload components. Confirm warning, no deletions/additions and unchanged payload after save/reopen. An unresolved legacy component must remain recoverable with a compatible plugin.
+- Repeat open/merge/paste, inactive-document, disabled-solver, group and save checks on Rhino 8 Mac. Conversion uses Rhino UI idle and GH objects without Windows APIs; interactive drawing remains unavailable.
 
 ## PR-C: tool strip and one-shot tools
 

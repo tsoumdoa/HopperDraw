@@ -45,12 +45,21 @@ Custom front/back commands were removed because GH arrangement has no undo.
 ## Compatibility
 
 Native annotations use format 2. Unreadable native payloads survive saving intact
-as dashed orange placeholders; their geometry and movement are disabled. Old
-component-based annotations have no supported migration path.
+as dashed orange placeholders; their geometry and movement are disabled. Older
+component-based format-1 annotations convert automatically once when opened,
+merged or pasted. Converted annotations use Behind wires and keep their styles,
+canvas positions, drawing order and GH group membership, including drawings
+previously hidden by Show. Save the file to keep the conversion. Unreadable or
+unsupported legacy payloads remain in a hidden legacy component with a warning,
+and survive saving unchanged. Conversion has its own undo record: undo restores the
+legacy component, then a second undo can reverse paste/merge. Redo restores the
+same annotations and groups. Saving with conversion undone and reopening imports
+the original payload again.
 
 Windows drawing is supported. Mac drawing is unavailable in this stage; native
 objects can still display, select, move and group through Grasshopper (live Mac
-verification pending). Align/Distribute is not supported.
+verification pending). Automatic legacy conversion also works without drawing
+on Mac (live verification pending). Align/Distribute is not supported.
 
 ## Development
 

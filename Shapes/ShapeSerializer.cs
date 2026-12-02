@@ -65,15 +65,6 @@ namespace hopperdraw
             return residual;
         }
 
-        internal static void RegenerateIds(IEnumerable<DrawShape> shapes)
-        {
-            foreach (var shape in shapes)
-            {
-                shape.PersistentId = Guid.NewGuid();
-                if (shape is OpaqueShape opaque) opaque.UpdateArchiveIdentity();
-            }
-        }
-
         internal static void WriteShapeList(GH_IWriter parent, string name, IList<DrawShape> shapes, GH_IReader extensions = null)
         {
             var list = parent.CreateChunk(name);

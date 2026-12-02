@@ -36,10 +36,15 @@ namespace hopperdraw
 
         internal NativeShapeObject(DrawShape shape, Color baseColor, float baseWidth, bool onTop = false) : this()
         {
+            // Stroke and text inherit the base independently. Fill/hatch inks are stored
+            // on the leaf already; folding both inks also preserves HasPaint/ghost decisions.
             if (!shape.OverrideColor.HasValue && baseColor.ToArgb() != Color.Black.ToArgb()) shape.OverrideColor = baseColor;
+            if (shape is TextShape styledText && !styledText.TextColorOverride.HasValue && baseColor.ToArgb() != Color.Black.ToArgb())
+                styledText.TextColorOverride = baseColor;
             shape.ThicknessMultiplier *= StyleValidation.Width(baseWidth) / 8;
             OnTop = onTop;
-            SetShape(shape, shape.LayoutBounds.Location);
+            var pivot = shape is TextShape text ? new PointF((float)text.Anchor.X, (float)text.Anchor.Y) : shape.LayoutBounds.Location;
+            SetShape(shape, pivot);
         }
 
         public override bool AppendMenuItems(ToolStripDropDown menu)
@@ -89,6 +94,7 @@ namespace hopperdraw
             if (shape == null || shape is OpaqueShape)
                 throw new ArgumentException("A native annotation needs one readable, non-group shape.", nameof(shape));
             _reference = ShapeSnapshot.Clone(shape);
+            _shape = ShapeSnapshot.Clone(shape);
             _referencePivot = pivot;
             Attributes.Pivot = pivot;
             Attributes.ExpireLayout();
@@ -141,6 +147,8 @@ namespace hopperdraw
                 int baseColor = Color.Black.ToArgb(); float baseWidth = 8;
                 payload.TryGetInt32("BaseColor",ref baseColor); payload.TryGetSingle("BaseWidth",ref baseWidth);
                 if (!model.OverrideColor.HasValue && baseColor != Color.Black.ToArgb()) model.OverrideColor = Color.FromArgb(baseColor);
+                if (model is TextShape text && !text.TextColorOverride.HasValue && baseColor != Color.Black.ToArgb())
+                    text.TextColorOverride = Color.FromArgb(baseColor);
                 model.ThicknessMultiplier *= StyleValidation.Width(baseWidth) / 8;
                 SetShape(shapes[0], Attributes.Pivot);
             }

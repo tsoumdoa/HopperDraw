@@ -72,7 +72,7 @@ internal static class NativeShapeTests
 
         DocumentTest(documentAvailable, "hidden native type loads through GH compiled-object registration and real clipboard group GUID remapping", () =>
         {
-            RegisterTypes();
+            RegisterTypes(true);
             using (var source = new GH_Document { Enabled = false })
             using (var destination = new GH_Document { Enabled = false })
             {
@@ -368,7 +368,7 @@ internal static class NativeShapeTests
         public override string AssemblyVersion => "1.0.0";
     }
 
-    private static void RegisterTypes()
+    internal static void RegisterTypes(bool includeLegacy = false)
     {
         // Headless processes don't run Rhino's GHA scan. Exercise its actual registration method
         // instead of replacing EmitObject or mocking document serialization. Production needs none of this.
@@ -382,7 +382,10 @@ internal static class NativeShapeTests
         typeof(GH_AssemblyInfo).GetField("m_location", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(info, typeof(NativeShapeTests).Assembly.Location);
         if (server.FindAssembly(info.Id) == null) server.AddProxyLibraryInfo(info);
         var loader = typeof(GH_ComponentServer).GetMethod("LoadDocObject", BindingFlags.Instance | BindingFlags.NonPublic);
-        foreach (var type in new[] { typeof(NativeShapeObject), typeof(GH_Group) })
+        // GH's compiled component proxy asks Rhino for its version; non-component native
+        // objects/groups can register headless, but the shim's registration needs Rhino.
+        foreach (var type in new[] { typeof(NativeShapeObject), typeof(LegacyHopperDrawComponent), typeof(GH_Group) }
+            .Where(t => includeLegacy || t != typeof(LegacyHopperDrawComponent)))
         {
             var instance = (IGH_DocumentObject)Activator.CreateInstance(type);
             if (server.EmitObject(instance.ComponentGuid) == null) loader.Invoke(server, new object[] { type, info, default(GH_GuidConflictSolution) });
