@@ -178,7 +178,7 @@ internal static class EllipseTests
                 var raw=new GH_LooseChunk("Root"); native.Write(raw);
                 var shape=(GH_IWriter)raw.FindChunk("Annotation").FindChunk("Shape").FindChunk("Shape",0);
                 shape.RemoveItem("Kind"); shape.SetInt32("Kind",kind);
-                if (kind==6) { shape.RemoveItem("X"); shape.SetDoubleArray("X",new[]{1.0,2.0,3.0}); }
+                if (kind==6) { shape.RemoveItem("X"); shape.SetDoubleArray("X",new[]{1.0,2.0,3.0}); shape.RemoveItem("Y"); shape.SetDoubleArray("Y",new[]{1.0,2.0,3.0}); }
                 var copy=new NativeShapeObject(); Program.Check(copy.Read(raw) && copy.IsOpaque,"corrupt ellipse/unknown kind not opaque");
                 var saved=new GH_LooseChunk("Root"); copy.Write(saved);
                 Program.Check(ShapeSerializer.Capture(raw.FindChunk("Annotation")).Serialize_Xml()==ShapeSerializer.Capture(saved.FindChunk("Annotation")).Serialize_Xml(),"opaque data changed");

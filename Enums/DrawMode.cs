@@ -14,7 +14,6 @@ namespace hopperdraw
             new DrawingTool("Curve",3,"Click vertices · Enter or double-click finishes · Esc cancels",'C'),
             new DrawingTool("Pen",4,"Drag to draw · Release finishes · Esc cancels",'P'),
             new DrawingTool("Text",5,"Click or drag a text box · Ctrl+Enter commits · Esc cancels",'T') };
-        internal static int Maximum => All.Max(t=>t.Index);
         internal static DrawingTool Get(int index) => All.FirstOrDefault(t=>t.Index==index) ?? All[0];
         internal static bool Valid(int mode) => mode == -1 || All.Any(t=>t.Index==mode);
     }

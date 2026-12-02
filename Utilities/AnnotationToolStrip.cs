@@ -17,6 +17,8 @@ namespace hopperdraw
         private readonly DrawingSession _session;
         private static readonly int[] Modes=new[]{-1}.Concat(DrawingTool.All.Select(t=>t.Index)).ToArray();
         private int _hover=-1,_pressed=-1;
+        private static readonly SolidBrush KeyInk=new SolidBrush(Color.FromArgb(140,140,140));
+        private static readonly StringFormat KeyFormat=new StringFormat { Alignment=StringAlignment.Far,LineAlignment=StringAlignment.Far };
         internal AnnotationToolStrip(GH_Canvas canvas,DrawingSession session)
         {
             _canvas=canvas; _session=session; canvas.Controls.Add(this);
@@ -75,8 +77,6 @@ namespace hopperdraw
         protected override void OnPaint(PaintEventArgs e)
         {
             PaintPanel(e.Graphics);
-            using(var key=new SolidBrush(Color.FromArgb(140,140,140)))
-            using(var format=new StringFormat { Alignment=StringAlignment.Far,LineAlignment=StringAlignment.Far })
             for(int i=0;i<=Modes.Length;i++)
             {
                 var box=Cell(i); bool selected=i==Modes.Length ? _session.Locked : _session.DrawMode==Modes[i];
@@ -86,8 +86,8 @@ namespace hopperdraw
                     var glyph=Centered(box,17*S,17*S); glyph.Offset(-2*S,-2*S);
                     ToolGlyph.Draw(e.Graphics,Modes[i],glyph,Ink,1.6f*S);
                     var letter=Modes[i]<0 ? 'V' : DrawingTool.Get(Modes[i]).Key;
-                    e.Graphics.DrawString(letter.ToString(),UiFont(FontStyle.Regular,8.5f),key,
-                        new RectangleF(box.X,box.Y,box.Width-2.5f*S,box.Height-1.5f*S),format);
+                    e.Graphics.DrawString(letter.ToString(),UiFont(FontStyle.Regular,8.5f),KeyInk,
+                        new RectangleF(box.X,box.Y,box.Width-2.5f*S,box.Height-1.5f*S),KeyFormat);
                 }
                 else
                 {
