@@ -137,6 +137,17 @@ internal static class LegacyImportTests
             Program.Check(a.ObjectIDs.Contains(other) && c.ObjectIDs.SequenceEqual(new[] { other }), "unrelated membership changed");
         });
 
+        Program.Test("legacy plan adds one enabler at the old pivot in the same groups, and skips an existing enabler", () =>
+        {
+            var shim = Load("v1-all-shapes"); var group = new GH_Group(); group.AddObject(shim.InstanceGuid);
+            var pivot = new PointF(321,654);
+            var plan = new LegacyImportPlan(shim.Payload,shim.InstanceGuid,new[]{group},false,pivot);
+            Program.Check(plan.Enabler != null && plan.Enabler.Attributes.Pivot == pivot && !plan.Enabler.Locked, "missing/misplaced enabler");
+            plan.ApplyGroups(); Program.Check(group.ObjectIDs.Contains(plan.Enabler.InstanceGuid), "enabler lost groups");
+            var existing = new LegacyImportPlan(shim.Payload,shim.InstanceGuid,Array.Empty<GH_Group>(),true,pivot);
+            Program.Check(existing.Enabler == null, "existing enabler duplicated");
+        });
+
         Program.Test("malformed/unsupported/missing legacy payloads warn and round trip the original chunk unchanged", () =>
         {
             foreach (string name in new[] { "v1-malformed", "unsupported-version", "missing-payload" })
@@ -212,7 +223,7 @@ internal static class LegacyImportTests
                     {
                         var loaded = new LegacyHopperDrawComponent(); loaded.Read(saved); reopened.AddObject(loaded, false);
                         loaded.ImportOnIdle(null, EventArgs.Empty);
-                        Program.Check(!reopened.Objects.OfType<LegacyHopperDrawComponent>().Any() && reopened.Objects.Count == ids.Length, "reopened undone conversion");
+                        Program.Check(!reopened.Objects.OfType<LegacyHopperDrawComponent>().Any() && reopened.Objects.Count == ids.Length + 1, "reopened undone conversion");
                     }
                     if (paste)
                     {

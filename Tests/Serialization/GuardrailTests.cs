@@ -21,7 +21,7 @@ internal static class GuardrailTests
             {
                 var controller=CanvasAnnotationController.Attach(canvas);
                 Program.Check(ReferenceEquals(controller,CanvasAnnotationController.Attach(canvas)),"duplicate session");
-                Program.Check(hooks.Contains(canvas), "canvas input hook not registered");
+                Program.Check(!hooks.Contains(canvas), "ungated canvas registered an input hook");
                 controller.Session.SetTool(0);
                 var press=new GH_CanvasMouseEvent(canvas.Viewport,new MouseEventArgs(MouseButtons.Left,1,10,10,0));
                 var interaction=new AnnotationInteraction(controller,canvas,press);
@@ -118,7 +118,7 @@ internal static class GuardrailTests
                 var controller=CanvasAnnotationController.Attach(canvas);
                 var obj=new NativeShapeObject(new LineShape(new Point3d(20,20,0),new Point3d(200,20,0)),Color.Black,8);
                 obj.Attributes.Selected=true;
-                Program.Check(((NativeShapeAttributes)obj.Attributes).HandleAt(new PointF(20,20))==0,"endpoint region absent");
+                Program.Check(((NativeShapeAttributes)obj.Attributes).HandleAt(new PointF(20,20))==-1 && NativeShapeAttributes.FindHandle(obj.Shape,new PointF(20,20),1)==0,"endpoint region absent");
                 var press=new GH_CanvasMouseEvent(canvas.Viewport,new MouseEventArgs(MouseButtons.Left,1,20,20,0));
                 var interaction=new AnnotationInteraction(controller,canvas,press,obj,0); canvas.ActiveInteraction=interaction;
                 string before=Program.Fingerprint(obj.Shape);

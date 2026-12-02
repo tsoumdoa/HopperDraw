@@ -9,10 +9,12 @@ Canvas annotations for Grasshopper in Rhino 8. Version 0.4.0-beta.
 
 ## Start drawing
 
-Press **R and drag** to draw a rectangle. The top strip is always available:
+Place the **Hopper Draw** component (Params / Util), then press **D D** on the
+canvas to open the tool strip and start drawing (Rectangle by default):
 Select (V), Rectangle (R), Ellipse (O), Line (L), Curve (C), Pen (P), Text (T), and lock.
 Each tool button shows its shortcut letter in the bottom-right corner.
-Hide/show it under **View / HopperDraw tool strip**; GH remembers the choice.
+D D resumes the last-used tool in this canvas session. Escape returns to Select;
+Escape again (or Select, then Escape) closes the strip.
 
 Tools return to Select after creating one shape, with the new annotation selected.
 Click lock or press the active tool's key again to keep drawing with it. Escape
@@ -22,9 +24,12 @@ or makes ellipses circular. Drag rectangles and ellipses from corner to corner.
 Line: drag for one segment, or click vertices. Enter, double-click or clicking
 the endpoint finishes; clicking the first point closes a three-vertex outline.
 Curve uses clicked vertices. Pen draws while held. Text: click or drag a box,
-then type; Ctrl+Enter commits and Escape cancels. Blank new text creates nothing.
+then type; Ctrl+Enter or Escape commits. Blank new text creates nothing.
 Double-click on empty canvas opens GH search, except when finishing an open
 multi-point Line/Curve draft.
+
+Remove or disable all Hopper Draw components to turn off drawing, shortcuts and
+annotation editing. Existing annotations remain visible native GH objects.
 
 Each annotation is a native Grasshopper object, selected on creation. GH handles
 selection, body dragging, nudge, Delete, grouping, clusters and copy/paste.
@@ -32,7 +37,8 @@ New annotations default to **Behind wires**, with outline-only picking so a
 selection rectangle can start inside a backdrop. Choose Behind wires / On top
 in the annotation's context menu. Components, parameters and grips win picks.
 
-Select annotations to edit their vertices/endpoints or text-width handles.
+With an enabled Hopper Draw component present, select annotations to edit their
+vertices/endpoints or text-width handles, even while the strip is closed.
 Double-click a text outline or choose **Edit text** from its context menu.
 The bottom style bar and context menus edit selected annotations; selected GH
 groups are not expanded into style targets. While a tool is active they edit its
@@ -49,7 +55,8 @@ as dashed orange placeholders; their geometry and movement are disabled. Older
 component-based format-1 annotations convert automatically once when opened,
 merged or pasted. Converted annotations use Behind wires and keep their styles,
 canvas positions, drawing order and GH group membership, including drawings
-previously hidden by Show. Save the file to keep the conversion. Unreadable or
+previously hidden by Show. Conversion adds one Hopper Draw component at the old
+pivot unless one already exists. Save the file to keep the conversion. Unreadable or
 unsupported legacy payloads remain in a hidden legacy component with a warning,
 and survive saving unchanged. Conversion has its own undo record: undo restores the
 legacy component, then a second undo can reverse paste/merge. Redo restores the

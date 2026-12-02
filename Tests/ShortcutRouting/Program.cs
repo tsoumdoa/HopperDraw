@@ -138,29 +138,46 @@ internal static class Program
                     using (var a = CanvasDrawingShortcut.Register(canvas))
                     using (var b = CanvasDrawingShortcut.Register(canvas))
                     {
-                        Run("tool letters preempt Rhino forwarding; only fresh presses toggle lock; drag and D remain native", () =>
+                        Run("component gate and DD route fresh tools, Escape, text focus and file drag", () =>
                         {
                             using(var host=new Grasshopper.GUI.Canvas.GH_Canvas())
                             {
                                 var controller=CanvasAnnotationController.Attach(host); var session=controller.Session;
-                                int calls=0; bool dragging=false;
-                                // Exercise production gating and actual session transitions through the HWND router.
-                                a.Command=key=>ToolShortcut.Allowed(MouseButtons.None,canvas.Focused,false,false,dragging) &&
-                                    ToolShortcut.Route(key,mode=> { calls++; session.ToolKey(mode); });
+                                int calls=0; bool dragging=false, enabled=false;
+                                var enabler=new HopperDrawComponent();
+                                bool Gate()=>enabled && DrawingGate.Enabled(new[]{enabler});
+                                a.Command=key=>
+                                {
+                                    if (!ToolShortcut.Allowed(MouseButtons.None,canvas.Focused,false,false,dragging)) { session.Activation.ResetGesture(); return false; }
+                                    if (key==Keys.Escape && session.DrawMode<0) return session.Activation.EscapeSelect();
+                                    return session.Activation.Route(key,Gate(),Environment.TickCount,SystemInformation.DoubleClickTime,
+                                        mode=> { calls++; session.ToolKey(mode); },mode=> { calls++; session.SetTool(mode); });
+                                };
+                                foreach(var key in new[]{Keys.R,Keys.O,Keys.L,Keys.C,Keys.P,Keys.T,Keys.V,Keys.D,Keys.D}) Tap(canvas,key);
+                                Check(calls==0 && _forwarded==9,"ungated tool letters or D were intercepted");
+                                enabled=true; _forwarded=0;
+                                Tap(canvas,Keys.R); Check(calls==0 && _forwarded==1,"closed strip intercepted tool letters");
+                                _forwarded=_characters=0;
+                                Down(canvas,Keys.D); Down(canvas,Keys.D,true); Up(canvas,Keys.D); Application.DoEvents();
+                                Check(!session.Activation.Open && calls==0,"held D opened strip");
+                                Tap(canvas,Keys.D); Check(session.Activation.Open && session.DrawMode==2 && calls==1,"DD did not start Rectangle");
                                 Down(canvas,Keys.R); Application.DoEvents();
                                 SendMessage(canvas.Handle,0x215,IntPtr.Zero,IntPtr.Zero);
                                 Down(canvas,Keys.R,true); Up(canvas,Keys.R); Application.DoEvents();
-                                Check(session.DrawMode==2 && !session.Locked && calls==1 && _forwarded==0 && _characters==0,"tool key repeated or leaked");
-                                Tap(canvas,Keys.R); Check(session.Locked && calls==2,"fresh second key did not lock");
-                                Tap(canvas,Keys.O); Check(session.DrawMode==6 && session.Locked,"O did not select Ellipse with the existing lock");
-                                Down(canvas,Keys.O); Down(canvas,Keys.O,true); Up(canvas,Keys.O); Application.DoEvents();
-                                Check(!session.Locked && calls==4,"fresh O did not unlock or repeat toggled it again");
-                                Tap(canvas,Keys.O); Check(session.Locked && calls==5,"fresh O did not lock");
-                                foreach(var key in new[]{Keys.L,Keys.C,Keys.P,Keys.T,Keys.V}) Tap(canvas,key);
-                                Check(session.DrawMode==-1 && calls==10 && _forwarded==0 && _characters==0,"tool key leaked to Rhino/WM_CHAR");
-                                dragging=true; Tap(canvas,Keys.C); Check(calls==10 && _forwarded==1,"cluster insertion C was intercepted");
-                                dragging=false; Tap(canvas,Keys.D); Tap(canvas,Keys.D); Check(calls==10 && _forwarded==3,"DD still activated");
-                                text.Focus(); Tap(text,Keys.O); Check(calls==10,"other text control stole a tool key"); canvas.Focus();
+                                Check(session.DrawMode==2 && session.Locked && calls==2 && _forwarded==0 && _characters==0,"tool key repeated or leaked");
+                                Tap(canvas,Keys.R); Check(!session.Locked && calls==3,"fresh second key did not unlock");
+                                foreach(var key in new[]{Keys.O,Keys.L,Keys.C,Keys.P,Keys.T,Keys.V}) Tap(canvas,key);
+                                Check(session.DrawMode==-1 && calls==9,"tools did not route");
+                                Tap(canvas,Keys.Escape); Check(!session.Activation.Open,"Escape in Select did not close strip");
+                                Tap(canvas,Keys.D); Tap(canvas,Keys.D); Check(session.DrawMode==5,"DD forgot last tool");
+                                session.SetTool(-1); Tap(canvas,Keys.Escape); Check(!session.Activation.Open,"Select button then Escape did not close strip");
+                                Tap(canvas,Keys.D); Tap(canvas,Keys.D);
+                                int before=calls;
+                                dragging=true; Tap(canvas,Keys.C); Tap(canvas,Keys.D); Tap(canvas,Keys.D);
+                                Check(calls==before && _forwarded==3,"file drag keys were intercepted"); dragging=false;
+                                text.Focus(); Tap(text,Keys.O); Check(calls==before,"text control stole a tool key"); canvas.Focus();
+                                enabler.Locked=true; Tap(canvas,Keys.R); Tap(canvas,Keys.D); Tap(canvas,Keys.D);
+                                Check(calls==before && !session.Activation.Open,"disabled enabler admitted drawing");
                                 foreach(var allowed in new[]{
                                     ToolShortcut.Allowed(MouseButtons.Left,true,false,false,false),
                                     ToolShortcut.Allowed(MouseButtons.None,false,false,false,false),

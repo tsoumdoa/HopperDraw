@@ -2,17 +2,12 @@
 using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
-using Grasshopper;
 using Grasshopper.GUI.Canvas;
 namespace hopperdraw
 {
     // Canvas child with no focus/TabStop: keys continue to target the canvas while clicking tools.
     internal sealed class AnnotationToolStrip : StyleSurface
     {
-        private const string Setting = "HopperDraw.ToolStrip.Visible";
-        private static event Action VisibilityChanged;
-        private static bool? _shown;
-        private static bool Shown => _shown ?? (_shown=Instances.Settings.GetValue(Setting,true)).Value;
         private readonly GH_Canvas _canvas;
         private readonly DrawingSession _session;
         private static readonly int[] Modes=new[]{-1}.Concat(DrawingTool.All.Select(t=>t.Index)).ToArray();
@@ -22,39 +17,25 @@ namespace hopperdraw
         internal AnnotationToolStrip(GH_Canvas canvas,DrawingSession session)
         {
             _canvas=canvas; _session=session; canvas.Controls.Add(this);
-            VisibilityChanged+=Sync; canvas.HandleCreated+=HostReady; canvas.ParentChanged+=HostReady;
-            Sync(); SyncMenu();
+            canvas.HandleCreated+=HostReady; canvas.ParentChanged+=HostReady;
+            Sync();
         }
         private void HostReady(object sender,EventArgs e)
         {
-            if(!_canvas.IsDisposed && _canvas.IsHandleCreated) _canvas.BeginInvoke(new Action(()=> { Sync(); SyncMenu(); }));
+            if(!_canvas.IsDisposed && _canvas.IsHandleCreated) _canvas.BeginInvoke(new Action(Sync));
         }
         internal void Sync()
         {
             if(IsDisposed || _canvas.IsDisposed) return;
             float s=S; int width=(int)Math.Ceiling(((Modes.Length+1)*34+8)*s),height=(int)Math.Ceiling(42*s);
             SetBounds(Math.Max(0,(_canvas.ClientSize.Width-width)/2),(int)(12*s),Math.Min(width,_canvas.ClientSize.Width),height);
-            Backdrop=CanvasAnnotationController.CanvasBack(); Visible=Shown;
+            Backdrop=CanvasAnnotationController.CanvasBack(); Visible=_session.Eligible && _session.Activation.Open;
             Invalidate();
         }
         protected override void OnDpiChangedAfterParent(EventArgs e)
         {
             base.OnDpiChangedAfterParent(e);
             Sync();
-        }
-        internal void SyncMenu()
-        {
-            var menu=_canvas.FindForm()?.MainMenuStrip;
-            var view=menu?.Items.OfType<ToolStripMenuItem>().FirstOrDefault(i=>i.Name=="mnuView" || i.Text.Replace("&","")=="View");
-            if(view==null || view.DropDownItems.ContainsKey(Setting)) return;
-            var item=new ToolStripMenuItem("HopperDraw tool strip") { Name=Setting,Checked=Shown,CheckOnClick=true };
-            item.Click+=(s,e)=>
-            {
-                _shown=item.Checked; Instances.Settings.SetValue(Setting,item.Checked);
-                VisibilityChanged?.Invoke();
-            };
-            view.DropDownOpening+=(s,e)=>item.Checked=Shown;
-            view.DropDownItems.Add(item);
         }
         private RectangleF Cell(int index) => new RectangleF((4+index*34)*S,4*S,32*S,34*S);
         private int At(Point p) => Enumerable.Range(0,Modes.Length+1).Where(i=>Cell(i).Contains(p)).DefaultIfEmpty(-1).First();
@@ -99,7 +80,7 @@ namespace hopperdraw
         }
         protected override void Dispose(bool disposing)
         {
-            if(disposing) { VisibilityChanged-=Sync; _canvas.HandleCreated-=HostReady; _canvas.ParentChanged-=HostReady; }
+            if(disposing) { _canvas.HandleCreated-=HostReady; _canvas.ParentChanged-=HostReady; }
             base.Dispose(disposing);
         }
     }
