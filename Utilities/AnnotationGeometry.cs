@@ -15,7 +15,7 @@ namespace hopperdraw
         private sealed class StrokeCache { internal PointF[] Key; internal bool Closed; internal double CloudSize; internal PointF[] Stroke; internal RectangleF Bounds; }
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DrawShape, StrokeCache> Cache =
             new System.Runtime.CompilerServices.ConditionalWeakTable<DrawShape, StrokeCache>();
-        private static bool IsClosed(DrawShape shape) => shape is TextShape || shape is FrameShape || shape is PolylineShape p && p.Closed || shape is CurveShape c && c.Closed;
+        private static bool IsClosed(DrawShape shape) => shape is TextShape || shape is FrameShape || shape is EllipseShape || shape is PolylineShape p && p.Closed || shape is CurveShape c && c.Closed;
         private static StrokeCache Leaf(DrawShape shape)
         {
             bool closed = IsClosed(shape);
@@ -35,6 +35,7 @@ namespace hopperdraw
             if (shape is LineShape line) return key.Length == 2 && At(0, line.Start) && At(1, line.End);
             if (shape is FrameShape frame) return key.Length == 4 && At(0, frame.TopLeft) && At(1, frame.TopRight) &&
                 At(2, frame.BottomRight) && At(3, frame.BottomLeft);
+            if (shape is EllipseShape ellipse) return key.Length == 4 && At(0, ellipse.TopLeft) && At(2, ellipse.BottomRight);
             if (shape is TextShape text)
             {
                 var b = text.LayoutBounds;
@@ -71,7 +72,13 @@ namespace hopperdraw
             var path = new GraphicsPath(FillMode.Winding);
             var points = BoundaryPoints(shape);
             if (points.Length < 2 || !ShapeRenderer.ValidPoints(points)) return path;
-            if (shape is CurveShape curve)
+            if (shape is EllipseShape)
+            {
+                var box = shape.LayoutBounds;
+                if (box.Width > 0 && box.Height > 0) path.AddEllipse(box);
+                else path.AddLine(points[0],points[2]);
+            }
+            else if (shape is CurveShape curve)
             {
                 if (curve.Closed && points.Length > 2) path.AddClosedCurve(points, .5f);
                 else path.AddCurve(points, .5f);
@@ -80,7 +87,7 @@ namespace hopperdraw
             else path.AddLines(points);
             if (cloud && Clouded(shape))
             {
-                var decorated = RevisionCloud.Decorate(path, points, shape.CloudSize, shape is CurveShape);
+                var decorated = RevisionCloud.Decorate(path, points, shape.CloudSize, shape is CurveShape || shape is EllipseShape);
                 if (decorated != null) { path.Dispose(); return decorated; }
             }
             return path;

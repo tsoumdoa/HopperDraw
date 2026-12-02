@@ -19,6 +19,7 @@ namespace hopperdraw
                 case 3: p.AddBezier(2,12,4,-2,11,19,14,3); break;
                 case 4: p.AddBeziers(new[]{new PointF(2,12),new PointF(4,1),new PointF(7,2),new PointF(7,8),new PointF(7,16),new PointF(11,14),new PointF(14,4)}); break;
                 case 5: p.AddLine(3,3,13,3); p.StartFigure(); p.AddLine(8,3,8,14); break;
+                case 6: p.AddEllipse(new RectangleF(2,3,12,10)); break;
                 default: throw new ArgumentOutOfRangeException(nameof(tool));
             }
             return p;

@@ -30,7 +30,7 @@ internal static class NativeShapeTests
         bool documentAvailable = DocumentAvailable();
         Program.Test("native shapes preserve XML/binary payload, layer, base style and moved pivot", () =>
         {
-            foreach (DrawShape shape in new DrawShape[] { Frame(), new CurveShape(Enumerable.Range(0, 60).Select(i => new Point3d(i * 2.123456789, 30 + Math.Sin(i), 0)).ToList()) })
+            foreach (DrawShape shape in new DrawShape[] { Frame(), new EllipseShape(new Point3d(20.123456789,20,0),new Point3d(220,120,0)), new CurveShape(Enumerable.Range(0, 60).Select(i => new Point3d(i * 2.123456789, 30 + Math.Sin(i), 0)).ToList()) })
             foreach (bool onTop in new[] { false, true })
             foreach (bool binary in new[] { false, true })
             {
@@ -239,7 +239,7 @@ internal static class NativeShapeTests
                 {
                 canvas.Document=document;
                 var owner=CanvasAnnotationController.Attach(canvas).Session;
-                foreach(var model in new DrawShape[] { Frame(), new LineShape(new Point3d(0,0,0),new Point3d(100,0,0)),
+                foreach(var model in new DrawShape[] { Frame(), new EllipseShape(new Point3d(20,20,0),new Point3d(220,120,0)), new LineShape(new Point3d(0,0,0),new Point3d(100,0,0)),
                     new PolylineShape(new[] { new Point3d(0,0,0),new Point3d(100,50,0) }.ToList()),
                     new CurveShape(new[] { new Point3d(0,0,0),new Point3d(100,0,0) }.ToList()),
                     new TextShape { Text="Native" }, FreehandStroke.Process(Enumerable.Range(0,60).Select(i=>new Point3d(i*3,100+10*Math.Sin(i*.15),0)).ToList(),1,SmoothingLevel.Medium,1) })
@@ -272,7 +272,7 @@ internal static class NativeShapeTests
         });
         Program.Test("all shape kinds use native archives; replace rebases edits and undo", () =>
         {
-            foreach (DrawShape model in new DrawShape[] { Frame(), new LineShape(new Point3d(0,0,0), new Point3d(100,0,0)),
+            foreach (DrawShape model in new DrawShape[] { Frame(), new EllipseShape(new Point3d(20,20,0),new Point3d(220,120,0)), new LineShape(new Point3d(0,0,0), new Point3d(100,0,0)),
                 new PolylineShape(new[] { new Point3d(0,0,0), new Point3d(100,50,0) }.ToList()),
                 new CurveShape(new[] { new Point3d(0,0,0), new Point3d(100,0,0) }.ToList()), new TextShape { Text="Native" } })
             {
