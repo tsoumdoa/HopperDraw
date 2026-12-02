@@ -71,7 +71,6 @@ namespace hopperdraw
             {
                 shape.PersistentId = Guid.NewGuid();
                 if (shape is OpaqueShape opaque) opaque.UpdateArchiveIdentity();
-                if (shape is DrawShapeGroup group) RegenerateIds(group.Children);
             }
         }
 
@@ -87,7 +86,7 @@ namespace hopperdraw
         {
             if (shape is OpaqueShape opaque) { CopyChunk(opaque.Payload, writer); return; }
             if (shape.Extensions != null) CopyChunk(shape.Extensions, writer);
-            int kind = shape is LineShape ? 0 : shape is PolylineShape ? 1 : shape is FrameShape ? 2 : shape is CurveShape ? 3 : shape is DrawShapeGroup ? 4 : shape is TextShape ? 5 : throw new ArgumentException("Unsupported shape type.");
+            int kind = shape is LineShape ? 0 : shape is PolylineShape ? 1 : shape is FrameShape ? 2 : shape is CurveShape ? 3 : shape is TextShape ? 5 : throw new ArgumentException("Unsupported shape type.");
             writer.SetInt32("Kind", kind);
             writer.SetGuid("Id", shape.PersistentId);
             writer.SetDouble("ThickMult", shape.ThicknessMultiplier);
@@ -103,7 +102,6 @@ namespace hopperdraw
             if (shape.HatchBackground.HasValue) writer.SetInt32("HatchBackground", shape.HatchBackground.Value.ToArgb());
             writer.SetBoolean("HasColor", shape.OverrideColor.HasValue);
             if (shape.OverrideColor.HasValue) writer.SetInt32("Color", shape.OverrideColor.Value.ToArgb());
-            if (shape is DrawShapeGroup group) { WriteShapeList(writer, "Children", group.Children, group.ChildrenExtensions); return; }
             IEnumerable<Point3d> points;
             if (shape is TextShape text)
             {
@@ -182,14 +180,7 @@ namespace hopperdraw
             Guid id = reader.GetGuid("Id");
             if (id == Guid.Empty || !budget.Ids.Add(id)) throw new FormatException("Missing/duplicate shape ID.");
             DrawShape shape;
-            if (kind == 4)
-            {
-                var group = new DrawShapeGroup();
-                group.Children.AddRange(ReadList(reader, "Children", budget, depth + 1, out var childExtensions));
-                group.ChildrenExtensions = childExtensions;
-                shape = group;
-            }
-            else
+            if (kind == 4) throw new FormatException("Component annotation groups are unsupported.");
             {
                 var xs = reader.GetDoubleArray("X");
                 var ys = reader.GetDoubleArray("Y");

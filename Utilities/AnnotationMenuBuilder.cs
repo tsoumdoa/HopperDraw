@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -88,7 +88,7 @@ namespace hopperdraw
             };
             var colors = Sub(items, "Color");
             Palette(colors.DropDownItems, color, uniform, choose, false);
-            Item(colors.DropDownItems, "Use component color", () => choose(null), true, uniform && color == null);
+            Item(colors.DropDownItems, "Use default black", () => choose(null), true, uniform && color == null);
             var thickness = Sub(items, "Thickness");
             foreach (float value in new[] { .5f, 1f, 2f, 3f, 5f }) Item(thickness.DropDownItems, value.ToString("0.#",
                 System.Globalization.CultureInfo.InvariantCulture) + "x", () => setWidth(value), true, width == value,
@@ -212,72 +212,32 @@ namespace hopperdraw
                 apply("Change text color", t => t.TextColorOverride = c);
             };
             Palette(color.DropDownItems, texts.FirstOrDefault()?.TextColorOverride, Same(t => t.TextColorOverride?.ToArgb()), choose, false);
-            Item(color.DropDownItems, "Use component color", () => choose(null), true, Same(t => t.TextColorOverride?.ToArgb()) && !texts[0].TextColorOverride.HasValue);
+            Item(color.DropDownItems, "Use default black", () => choose(null), true, Same(t => t.TextColorOverride?.ToArgb()) && !texts[0].TextColorOverride.HasValue);
             if (edit != null) Item(menu.DropDownItems, "Edit text…", edit, texts.Length == 1);
         }
-        internal static void Selection(ToolStripItemCollection items, HopperDraw[] owners)
+        internal static void Selection(ToolStripItemCollection items, NativeShapeObject[] selected, DrawingSession session)
         {
-            var selected = owners.Where(o => o.HasSelection).ToArray();
-            var leaves = selected.SelectMany(o => o.SelectionLeaves).ToArray();
-            var colors = leaves.Select(l => l.OverrideColor?.ToArgb()).Distinct().ToArray();
-            var widths = leaves.Select(l => l.ThicknessMultiplier).Distinct().ToArray();
-            var dashes = leaves.Select(l => l.LineType).Distinct().ToArray();
-            var texts = leaves.OfType<TextShape>().ToArray();
-            if (texts.Length > 0) TextMenu(items, texts, (name, change) => AnnotationCommands.Apply(selected, name,
-                l => { if (!(l is TextShape t)) return false; var copy = (TextShape)t.Clone(); change(copy); return !t.SameText(copy); },
-                l => change((TextShape)l)), () => selected.FirstOrDefault(o => o.SelectionLeaves.Contains(texts[0]))?.EditText(texts[0]));
-            int first = items.Count;
+            var target = new SelectionTarget(selected); var leaves = target.Shapes;
+            var texts = target.Texts;
+            if (texts.Length > 0) TextMenu(items, texts, target.ApplyText);
             var stroke = Sub(items, "Stroke");
-            Styles(stroke.DropDownItems, colors.Length == 1 && colors[0].HasValue ? Color.FromArgb(colors[0].Value) : (Color?)null, colors.Length == 1,
-                widths.Length == 1 ? widths[0] : (float?)null, dashes.Length == 1 ? dashes[0] : (DashStyle?)null,
-                c => AnnotationCommands.Apply(selected, "Change color", l => l.OverrideColor?.ToArgb() != c?.ToArgb(), l => l.OverrideColor = c),
-                w => AnnotationCommands.Apply(selected, "Change thickness", l => l.ThicknessMultiplier != w, l => l.ThicknessMultiplier = w),
-                d => AnnotationCommands.Apply(selected, "Change line type", l => l.LineType != d, l => l.LineType = d));
-            for (int i = first; i < items.Count; i++) items[i].Enabled = leaves.Length > 0;
-            Cloud(stroke.DropDownItems, new SelectionTarget(selected));
-            stroke.DropDownItems.Add(new ToolStripSeparator());
-            var visibility = leaves.Select(l => l.StrokeVisible).Distinct().ToArray();
-            Item(stroke.DropDownItems, "None", () => AnnotationCommands.Apply(selected, "Change stroke visibility",
-                l => l.StrokeVisible != (visibility.Length == 1 && !visibility[0]),
-                l => l.StrokeVisible = visibility.Length == 1 && !visibility[0]), leaves.Length > 0, visibility.Length == 1 && !visibility[0]);
-            Fill(items, leaves.Where(l => l.SupportsFill).ToArray(), (name, change) => AnnotationCommands.Apply(selected, name,
-                l =>
-                {
-                    if (!l.SupportsFill) return false;
-                    var candidate = new LineShape();
-                    l.CopyStyleTo(candidate);
-                    change(candidate);
-                    return !l.SameStyle(candidate);
-                }, change),
-                leaves.Any(l => l.SupportsFill), "Close the shape to fill it.");
-            items.Add(new ToolStripSeparator());
-            Item(items, "Use selection style for drawing", () =>
-            {
-                var target = owners.FirstOrDefault(o => o.DrawingModeEnabled) ?? selected.FirstOrDefault();
-                target?.PenFrom(leaves[0]);
-            }, leaves.Length > 0 && leaves.All(l => l.SameStyle(leaves[0])) &&
+            bool sameColor = StyleTarget.Uniform(leaves, l => l.OverrideColor, out Color? color);
+            bool sameWidth = StyleTarget.Uniform(leaves, l => l.ThicknessMultiplier, out float width);
+            bool sameDash = StyleTarget.Uniform(leaves, l => l.LineType, out DashStyle dash);
+            Styles(stroke.DropDownItems, color, sameColor, sameWidth ? width : (float?)null, sameDash ? dash : (DashStyle?)null,
+                target.StrokeColor, target.StrokeWidth, target.StrokeDash);
+            Cloud(stroke.DropDownItems, target);
+            Item(stroke.DropDownItems, "None", target.StrokeNone);
+            Fill(items, target.FillShapes, (name, change) => target.Apply(name, change, true), target.FillShapes.Length > 0, "Close the shape to fill it.");
+            Item(items, "Use selection style for drawing", () => session.PenFrom(leaves[0]), leaves.Length > 0 && leaves.All(l => l.SameStyle(leaves[0])) &&
                 (texts.Length == 0 || texts.Length == leaves.Length && texts.All(t => t.SameTextStyle(texts[0]))));
-            items.Add(new ToolStripSeparator());
-            Item(items, "Bring to front", () => AnnotationCommands.Arrange(selected, true), selected.Length > 0);
-            Item(items, "Send to back", () => AnnotationCommands.Arrange(selected, false), selected.Length > 0);
-            items.Add(new ToolStripSeparator());
-            var group = Item(items, "Group", () => selected[0].GroupSelectedShapes(), selected.Length == 1 && selected[0].Selection.Count() > 1);
-            if (selected.Length > 1) group.ToolTipText = "Grouping requires annotations belonging to one HopperDraw component.";
-            Item(items, "Ungroup", () =>
-            {
-                // A shared record is used for all owners; the component methods honour the transaction guard.
-                var changed = selected.Where(o => o.Selection.Any(s => s is DrawShapeGroup)).ToArray();
-                if (changed.Length == 0 || !AnnotationCommands.Record(changed, "Ungroup annotations")) return;
-                foreach (var o in changed) { o.MenuTransaction = true; try { o.UngroupSelectedGroups(); } finally { o.MenuTransaction = false; } }
-            }, selected.Any(o => o.Selection.Any(s => s is DrawShapeGroup)));
-            items.Add(new ToolStripSeparator());
-            Item(items, "Duplicate", () => AnnotationCommands.Duplicate(selected), selected.Length > 0 && selected.All(o => o.Selection.All(s => s.CanTransformGeometry)));
-            Item(items, "Delete", () => AnnotationCommands.Delete(selected, selected.FirstOrDefault()?.OnPingDocument(), false), selected.Length > 0);
+            Item(items, "Behind wires", () => AnnotationCommands.Layer(selected, false), leaves.Length > 0, selected.All(o => !o.OnTop));
+            Item(items, "On top", () => AnnotationCommands.Layer(selected, true), leaves.Length > 0, selected.All(o => o.OnTop));
             AnnotationMenuKeys.Apply(items);
         }
-        internal static void Drawing(ToolStripItemCollection items, HopperDraw owner)
+        internal static void Drawing(ToolStripItemCollection items, DrawingSession owner)
         {
-            var tools = Sub(items, "Tool"); bool wired = owner.Params.Input[2].SourceCount > 0;
+            var tools = Sub(items, "Tool"); bool wired = false;
             foreach (var tool in DrawingTool.All)
             {
                 int mode = tool.Index;
@@ -330,40 +290,9 @@ namespace hopperdraw
             var smoothing = Sub(pen.DropDownItems, "Smoothing");
             foreach (SmoothingLevel value in Enum.GetValues(typeof(SmoothingLevel)))
                 Item(smoothing.DropDownItems, value.ToString(), () => { owner.Smoothing = value; owner.Redraw(); }, true, owner.Smoothing == value);
-            Item(items, "Reset pen to component defaults", owner.ResetPen);
+            Item(items, "Reset pen", owner.ResetPen);
             Item(items, "Exit drawing mode", owner.ExitDrawing, owner.DrawingModeEnabled);
             AnnotationMenuKeys.Apply(items);
-        }
-        internal static void Component(ToolStripDropDown menu, HopperDraw owner)
-        {
-            menu.Items.Add(new ToolStripSeparator());
-            var used = new HashSet<char>(menu.Items.Cast<ToolStripItem>().Select(i => AnnotationMenuKeys.Mnemonic(i.Text)));
-            var root = Sub(menu.Items, "HopperDraw"); root.Text = AnnotationMenuKeys.Label(root.Name, used);
-            // GH's renderer hides mnemonic underlines without Alt; show the entry letter in the shortcut column
-            // instead (display text only, not a ShortcutKeys binding) and leave the host renderer untouched.
-            root.ShortcutKeyDisplayString = AnnotationMenuKeys.Mnemonic(root.Text).ToString();
-            AnnotationMenuKeys.Track(menu);
-            var items = root.DropDownItems;
-            var drawing = Sub(items, "Drawing");
-            Item(drawing.DropDownItems, "Enter drawing mode", owner.EnterDrawingMode, !owner.DrawingModeEnabled && owner.Eligible);
-            Drawing(drawing.DropDownItems, owner);
-            var selection = Sub(items, "Selection");
-            var owners = owner.OnPingDocument()?.Objects.OfType<HopperDraw>().Where(o => o.Eligible).ToArray() ?? new[] { owner };
-            Selection(selection.DropDownItems, owners);
-            Item(items, "Select all annotations", () =>
-            {
-                owner.ClearSelection();
-                for (int i = 0; i < owner.Shapes.Count; i++) if (!(owner.Shapes[i] is OpaqueShape)) owner.SelectedShapeIndices.Add(i);
-                owner.Redraw();
-            });
-            Item(items, "Select unreadable annotation records", () =>
-            {
-                owner.ClearSelection();
-                for (int i = 0; i < owner.Shapes.Count; i++) if (owner.Shapes[i] is OpaqueShape) owner.SelectedShapeIndices.Add(i);
-                owner.Redraw();
-            }, owner.Shapes.Any(s => s is OpaqueShape));
-            Item(items, "Clear all annotations", owner.ClearAll, owner.Shapes.Count > 0 || owner.ComponentLoadDiagnostics.Any());
-            AnnotationMenuKeys.Configure(root.DropDown); AnnotationMenuKeys.Apply(items);
         }
     }
 }

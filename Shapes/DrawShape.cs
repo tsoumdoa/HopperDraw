@@ -8,6 +8,8 @@ namespace hopperdraw
 {
     public abstract class DrawShape
     {
+        private static int _nextId;
+        protected static int NextId() => System.Threading.Interlocked.Increment(ref _nextId);
         public int Id { get; set; }
         internal GH_LooseChunk Extensions { get; set; }
         internal System.Collections.Generic.List<string> LoadDiagnostics { get; } = new System.Collections.Generic.List<string>();

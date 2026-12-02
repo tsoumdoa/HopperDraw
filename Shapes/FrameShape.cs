@@ -59,7 +59,7 @@ namespace hopperdraw
         {
             var clone = new FrameShape(TopLeft, TopRight, BottomRight, BottomLeft)
             {
-                Id = HopperDraw.GetNextId()
+                Id = NextId()
             };
             CopyStyleTo(clone);
             CopyArchiveStateTo(clone);

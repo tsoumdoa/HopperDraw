@@ -60,12 +60,6 @@ namespace hopperdraw
         internal static IEnumerable<PointF[]> Strokes(DrawShape shape)
         {
             if (shape is OpaqueShape) yield break;
-            if (shape is DrawShapeGroup group)
-            {
-                foreach (var child in group.Children)
-                    foreach (var stroke in Strokes(child)) yield return stroke;
-                yield break;
-            }
             var cached = Leaf(shape).Stroke;
             if (cached != null) yield return cached;
         }
@@ -121,7 +115,6 @@ namespace hopperdraw
         // interior=false: backdrop layer (DrawOrder 0) is picked by its outline only, so GH window selection can start over it.
         internal static bool Hit(DrawShape shape, PointF point, float tolerance, float width, bool interior = true)
         {
-            if (shape is DrawShapeGroup group) return group.Children.Any(c => Hit(c, point, tolerance, width, interior));
             if (shape is OpaqueShape) return false;
             return HitLeaf(shape,point,tolerance,StyleValidation.EffectiveWidth(width,shape.ThicknessMultiplier),interior);
         }
@@ -143,11 +136,6 @@ namespace hopperdraw
         // follows their group even when its scallops reach past the group's edge). Only meaningful for windows.
         internal static bool InRectangle(DrawShape shape, RectangleF rect, bool crossing, float baseWidth = 0, bool interior = true, bool cloud = true)
         {
-            if (shape is DrawShapeGroup group)
-            {
-                var children=group.Children.Where(c=>Strokes(c).Any()).ToArray();
-                return children.Length>0 && (crossing ? children.Any(c=>InRectangle(c,rect,true,baseWidth,interior,cloud)) : children.All(c=>InRectangle(c,rect,false,baseWidth,interior,cloud)));
-            }
             float half=baseWidth<=0 || !shape.StrokeVisible ? 0 : StyleValidation.EffectiveWidth(baseWidth,shape.ThicknessMultiplier)/2;
             if (shape is TextShape && !(cloud && Clouded(shape)))
             {
@@ -183,40 +171,6 @@ namespace hopperdraw
             float t = q / p;
             if (p < 0) lo = Math.Max(lo, t); else hi = Math.Min(hi, t);
             return lo <= hi;
-        }
-    }
-    internal enum EscapeLayer { None, Gesture, Drawing, Selection }
-    internal static class AnnotationEscape
-    {
-        internal static EscapeLayer Layer(bool gesture, bool drawing, bool selection) => gesture ? EscapeLayer.Gesture : drawing ? EscapeLayer.Drawing : selection ? EscapeLayer.Selection : EscapeLayer.None;
-    }
-    internal static class AnnotationPicking
-    {
-        internal static (HopperDraw owner, int shape, int handle) Hit(IEnumerable<HopperDraw> owners, PointF p, bool handles)
-        {
-            // Stable sort preserves reverse document order for owners in the same channel.
-            foreach (var o in owners.Reverse().OrderByDescending(o => o.DrawOrder))
-                for (int i = o.Shapes.Count-1; i >= 0; i--)
-                {
-                    if (handles)
-                    {
-                        if (!o.SelectedShapeIndices.Contains(i) || o.Shapes[i] is DrawShapeGroup) continue;
-                        var points = o.Shapes[i].EditHandles;
-                        for (int j=0;j<points.Length;j++) if (GeometryUtilities.Distance(p,points[j]) <= 6 * o.CanvasScale) return (o,i,j);
-                    }
-                    else if (AnnotationGeometry.Hit(o.Shapes[i],p,5*o.CanvasScale,o.LineThickness,o.DrawOrder!=0)) return (o,i,-1);
-                }
-            return (null,-1,-1);
-        }
-    }
-    internal static class AnnotationSelection
-    {
-        // Return whether the pressed body remains selected and may start a drag.
-        internal static bool Press(bool selected, bool shift, bool control, Action replace, Action add, Action remove)
-        {
-            if (control) { if (!shift || selected) { remove(); return false; } add(); return true; }
-            if (shift) add(); else if (!selected) replace();
-            return true;
         }
     }
 }

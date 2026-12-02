@@ -5,7 +5,7 @@ using System.Windows.Forms;
 
 namespace hopperdraw
 {
-    // One hook per canvas, shared by every HopperDraw component. The canvas HWND
+    // One hook per canvas, owned by the annotation session. The canvas HWND
     // receives the message before WinForms invokes the editor's KeyPreview handler.
     internal sealed class CanvasDrawingShortcut : NativeWindow, IMessageFilter
     {
@@ -53,8 +53,8 @@ namespace hopperdraw
             internal Action<int, MouseEventArgs, bool> Mouse;
             internal Func<Keys, bool> Command;
             internal Action Lost;
-            internal Action<Keys> BeforeKey;
-            internal Action KeyFailed;
+            internal Action<Keys> BeforeKey { get; set; }
+            internal Action KeyFailed { get; set; }
 
 
             internal Registration(CanvasDrawingShortcut hook, Func<bool> canActivate, Action activate)
@@ -273,7 +273,7 @@ namespace hopperdraw
             RouteMouse(message.Msg, message.LParam, false);
             if (message.Msg == KillFocusMessage || message.Msg == 0x215 || message.Msg == 0x1f)
             {
-                _commandsDown.Clear();
+                if(message.Msg==KillFocusMessage) _commandsDown.Clear();
                 foreach (var registration in _owners.ToArray()) registration.Lost?.Invoke();
             }
             if (message.Msg == KeyDownMessage && RouteCommand((Keys)message.WParam.ToInt32(), (message.LParam.ToInt64() & (1L << 30)) != 0)) { OwnCommandCharacter((Keys)message.WParam.ToInt32(), message.LParam); message.Result = IntPtr.Zero; return; }

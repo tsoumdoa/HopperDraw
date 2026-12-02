@@ -8,19 +8,20 @@ using Grasshopper;
 using Grasshopper.GUI;
 using Grasshopper.GUI.Canvas;
 using Grasshopper.Kernel;
+using System.Windows.Forms;
 
 namespace hopperdraw
 {
     /// <summary>One annotation document object. GH owns identity, selection, movement and grouping.</summary>
-    public sealed class NativeShapeObject : GH_DocumentObject
+    public sealed class NativeShapeObject : GH_DocumentObject, IGH_InstanceGuidDependent
     {
         public static readonly Guid TypeId = new Guid("96eaac68-5b6c-45a2-a21d-8d20720b58ed");
         private DrawShape _reference;
         private PointF _referencePivot;
         private DrawShape _shape;
         public bool OnTop { get; set; } = false;
-        public Color BaseColor { get; private set; } = Color.Black;
-        public float BaseWidth { get; private set; } = 8;
+        public Color BaseColor => Color.Black;
+        public float BaseWidth => 8;
         // Geometry is owned by this object; editing it in place is intentionally outside this spike.
         internal DrawShape Shape => _shape;
         public override Guid ComponentGuid => TypeId;
@@ -35,10 +36,32 @@ namespace hopperdraw
 
         internal NativeShapeObject(DrawShape shape, Color baseColor, float baseWidth, bool onTop = false) : this()
         {
-            BaseColor = baseColor;
-            BaseWidth = StyleValidation.Width(baseWidth);
+            if (!shape.OverrideColor.HasValue && baseColor.ToArgb() != Color.Black.ToArgb()) shape.OverrideColor = baseColor;
+            shape.ThicknessMultiplier *= StyleValidation.Width(baseWidth) / 8;
             OnTop = onTop;
             SetShape(shape, shape.LayoutBounds.Location);
+        }
+
+        public override bool AppendMenuItems(ToolStripDropDown menu)
+        {
+            var canvas = Instances.IsDocumentEditor ? Instances.ActiveCanvas : null;
+            if (IsOpaque) { menu.Items.Add(new ToolStripMenuItem(Diagnostic) { Enabled=false }); return true; }
+            if (canvas == null || !ReferenceEquals(canvas.Document,OnPingDocument())) return true;
+            var controller=CanvasAnnotationController.Attach(canvas);
+            var selected=controller.Selected;
+            if(!selected.Contains(this)) selected=new[]{this};
+            AnnotationMenuBuilder.Selection(menu.Items,selected,controller.Session);
+            if(Shape is TextShape) menu.Items.Add(new ToolStripMenuItem("Edit text…",null,(s,e)=>CanvasAnnotationController.EditNative(canvas,this)) { Name="Edit text…" });
+            AnnotationMenuKeys.Apply(menu.Items);
+            return true;
+        }
+
+        public void InstanceGuidsChanged(SortedDictionary<Guid,Guid> map)
+        {
+            if(IsOpaque) return; // Its uninterpreted payload must remain byte-for-byte recoverable.
+            Attributes.PerformLayout();
+            var copy=ShapeSnapshot.Clone(Shape); copy.PersistentId=InstanceGuid;
+            ReplaceShape(copy);
         }
 
         public override void CreateAttributes() => m_attributes = new NativeShapeAttributes(this);
@@ -51,21 +74,21 @@ namespace hopperdraw
         internal static void NotifySelection(NativeShapeObject shape) => SelectionChanged?.Invoke(shape);
 
         // Rebase all edits at the current pivot so later GH movement never restores stale geometry.
-        internal void ReplaceShape(DrawShape shape)
+        internal void ReplaceShape(DrawShape shape, bool markModified = true)
         {
             if (IsOpaque) throw new InvalidOperationException("Unreadable annotation geometry cannot be edited.");
             SetShape(shape, Attributes.Pivot);
             var document = OnPingDocument();
-            if (document != null) document.IsModified = true;
+            if (markModified && document != null) document.IsModified = true;
             Instances.ActiveCanvas?.Invalidate();
             NotifySelection(this);
         }
 
         private void SetShape(DrawShape shape, PointF pivot)
         {
-            if (shape == null || shape is DrawShapeGroup || shape is OpaqueShape)
+            if (shape == null || shape is OpaqueShape)
                 throw new ArgumentException("A native annotation needs one readable, non-group shape.", nameof(shape));
-            _reference = ShapeEditUndoAction.CloneForSnapshot(shape);
+            _reference = ShapeSnapshot.Clone(shape);
             _referencePivot = pivot;
             Attributes.Pivot = pivot;
             Attributes.ExpireLayout();
@@ -77,7 +100,7 @@ namespace hopperdraw
             if (_reference == null || IsOpaque) return;
             // Always rebuild from an unchanged reference, never accumulate floating-point deltas.
             // GH_PivotAction restores only Pivot, then expires and performs this layout.
-            _shape = ShapeEditUndoAction.CloneForSnapshot(_reference);
+            _shape = ShapeSnapshot.Clone(_reference);
             _shape.Move((double)pivot.X - _referencePivot.X, (double)pivot.Y - _referencePivot.Y);
         }
 
@@ -91,8 +114,6 @@ namespace hopperdraw
                 if (_payloadExtensions != null) ShapeSerializer.CopyChunk(_payloadExtensions, payload);
                 payload.SetInt32("FormatVersion", ShapeSerializer.CurrentFormat);
                 payload.SetBoolean("OnTop", OnTop);
-                payload.SetInt32("BaseColor", BaseColor.ToArgb());
-                payload.SetSingle("BaseWidth", BaseWidth);
                 ShapeSerializer.WriteShapeList(payload, "Shape", new[] { _shape }, _shapeListExtensions);
             }
             return base.Write(writer);
@@ -100,6 +121,7 @@ namespace hopperdraw
 
         public override bool Read(GH_IReader reader)
         {
+            _opaquePayload = null;
             if (!base.Read(reader)) return false;
             var payload = reader.FindChunk("Annotation");
             _opaquePayload = null;
@@ -111,12 +133,15 @@ namespace hopperdraw
                 if (payload == null || payload.GetInt32("FormatVersion") != ShapeSerializer.CurrentFormat)
                     throw new FormatException("Unsupported native annotation format.");
                 var shapes = ShapeSerializer.ReadShapeList(payload, "Shape", out var diagnostics, out _shapeListExtensions);
-                if (shapes.Count != 1 || diagnostics.Count != 0 || shapes[0] is DrawShapeGroup || shapes[0] is OpaqueShape || shapes[0].LoadDiagnostics.Count != 0)
+                if (shapes.Count != 1 || diagnostics.Count != 0 || shapes[0] is OpaqueShape || shapes[0].LoadDiagnostics.Count != 0)
                     throw new FormatException("Unreadable native shape or style.");
                 _payloadExtensions = ShapeSerializer.Residual(payload, new[] { "FormatVersion", "OnTop", "BaseColor", "BaseWidth" }, "Shape");
                 OnTop = payload.GetBoolean("OnTop");
-                BaseColor = Color.FromArgb(payload.GetInt32("BaseColor"));
-                BaseWidth = StyleValidation.Width(payload.GetSingle("BaseWidth"));
+                var model = shapes[0];
+                int baseColor = Color.Black.ToArgb(); float baseWidth = 8;
+                payload.TryGetInt32("BaseColor",ref baseColor); payload.TryGetSingle("BaseWidth",ref baseWidth);
+                if (!model.OverrideColor.HasValue && baseColor != Color.Black.ToArgb()) model.OverrideColor = Color.FromArgb(baseColor);
+                model.ThicknessMultiplier *= StyleValidation.Width(baseWidth) / 8;
                 SetShape(shapes[0], Attributes.Pivot);
             }
             catch (Exception ex)
@@ -173,16 +198,30 @@ namespace hopperdraw
         {
             get
             {
-                var canvas = Instances.ActiveCanvas;
+                var canvas = Instances.IsDocumentEditor ? Instances.ActiveCanvas : null;
                 return canvas != null && canvas.Document == Owner.OnPingDocument() ? 1 / Math.Max(.01f, canvas.Viewport.Zoom) : _scale;
             }
         }
 
+        internal int HandleAt(PointF point)
+        {
+            if (!Selected || Owner.IsOpaque) return -1;
+            PerformLayout();
+            var points = Owner.Shape.EditHandles;
+            for(int i=0;i<points.Length;i++) if(GeometryUtilities.Distance(point,points[i]) <= 6*PickScale) return i;
+            return -1;
+        }
+        public override GH_ObjectResponse RespondToMouseDoubleClick(GH_Canvas sender,GH_CanvasMouseEvent e)
+        {
+            if(Environment.OSVersion.Platform==PlatformID.Win32NT && e.Button==MouseButtons.Left && Owner.Shape is TextShape && !Owner.IsOpaque)
+            { CanvasAnnotationController.EditNative(sender,Owner); return GH_ObjectResponse.Handled; }
+            return GH_ObjectResponse.Ignore;
+        }
         private bool Hit(PointF point)
         {
             PerformLayout();
             if (Owner.IsOpaque) return Bounds.Contains(point);
-            if (!AnnotationGeometry.Hit(Owner.Shape, point, 4 * PickScale, Owner.BaseWidth, Owner.OnTop)) return false;
+            if (HandleAt(point)<0 && !AnnotationGeometry.Hit(Owner.Shape, point, 4 * PickScale, Owner.BaseWidth, Owner.OnTop)) return false;
             // FindAttribute and RelevantObjectAtPoint walk the attribute table backwards, and shapes are appended
             // (like paste and add-undo redo) to keep stacking stable. Yield explicitly so both components AND
             // their parameter attributes win, regardless of document ordering.
@@ -229,9 +268,7 @@ namespace hopperdraw
             }
             if (channel == (Owner.OnTop ? GH_CanvasChannel.Overlay : GH_CanvasChannel.Groups))
                 ShapeRenderer.Render(graphics, Owner.Shape, Owner.BaseColor, Owner.BaseWidth);
-            if (Selected && channel == GH_CanvasChannel.Overlay)
-                using (var outline = new Pen(Color.ForestGreen, 2 * _scale) { DashStyle = DashStyle.Dash })
-                    graphics.DrawRectangle(outline, Bounds.X, Bounds.Y, Bounds.Width, Bounds.Height);
+            if (Selected && channel == GH_CanvasChannel.Overlay) ShapeRenderer.Handles(graphics,Owner.Shape,-1,true,_scale);
         }
     }
 }

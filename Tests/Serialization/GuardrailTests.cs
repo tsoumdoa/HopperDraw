@@ -1,130 +1,88 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Linq;
-using System.Reflection;
 using System.Windows.Forms;
-using GH_IO.Serialization;
 using Grasshopper.GUI;
 using Grasshopper.GUI.Canvas;
-using Grasshopper.Kernel;
 using hopperdraw;
 using Rhino.Geometry;
-
 internal static class GuardrailTests
 {
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr window,int message,IntPtr wParam,IntPtr lParam);
     internal static void Run()
     {
-        Program.Test("additive shape/component/list extensions survive XML/binary reads, edits, duplicate and undo", () =>
+        Program.Test("per-canvas attach is idempotent; teardown releases interactions and registrations",()=>
         {
-            var c = new HopperDraw(); var group = new DrawShapeGroup();
-            group.Children.Add(new LineShape(new Point3d(10, 10, 0), new Point3d(100, 10, 0))); c.Shapes.Add(group);
-            var root = Program.Save(c); var payload = (GH_Chunk)root.FindChunk("HopperDraw");
-            payload.SetDouble("FutureOpacity", 0.375); payload.SetString("Color", 7, "indexed extension");
-            payload.CreateChunk("Extension", 9).CreateChunk("Nested").SetByteArray("Bytes", new byte[] { 0, 2, 255 });
-            var list = (GH_Chunk)payload.FindChunk("Shapes"); list.SetString("FutureListMode", "preserve"); list.CreateChunk("IndexExtension").SetInt32("Value", 42);
-            var record = (GH_Chunk)list.FindChunk("Shape", 0); record.SetString("GroupFeature", "future group style");
-            var children = (GH_Chunk)record.FindChunk("Children"); children.SetDouble("ChildFeature", 0.75); children.CreateChunk("ChildIndexExtension").SetInt32("Value", 3);
-            var line = (GH_Chunk)children.FindChunk("Shape", 0); line.SetDouble("Opacity", 0.5); line.SetString("Kind", 13, "indexed shape key");
-            line.CreateChunk("Extension").SetString("Label", "future line metadata");
-            c = Program.Load(root); Program.Check(c.CanEditShapes && c.LoadWarning == null, "additive extension made v1 unreadable");
-            var snapshot = new ShapeEditUndoAction(c, Enumerable.Empty<IGH_DocumentObject>());
-            c.Shapes[0].Move(25, 10); snapshot.Swap(null, c); snapshot.Swap(null, c);
-            c.Shapes.Add(c.Shapes[0].Clone()); c.BorderColor = Color.Red;
-            foreach (bool binary in new[] { false, true })
+            int before=CanvasAnnotationController.Count;
+            var hooks=(System.Collections.IDictionary)typeof(CanvasDrawingShortcut).GetField("Hooks",System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic).GetValue(null);
+            using(var canvas=new GH_Canvas())
             {
-                var copy = Program.RoundTrip(Program.RoundTrip(c, binary), binary);
-                Program.Check(copy.CanEditShapes && copy.LoadWarning == null && copy.BorderColor.ToArgb() == Color.Red.ToArgb(), "extension affected normal edits");
-                var saved = Program.Save(copy).FindChunk("HopperDraw");
-                Program.Check(saved.GetDouble("FutureOpacity") == 0.375 && saved.GetString("Color", 7) == "indexed extension", "component unknown items lost");
-                Program.Check(saved.FindChunk("Extension", 9).FindChunk("Nested").GetByteArray("Bytes").SequenceEqual(new byte[] { 0, 2, 255 }), "component unknown chunks lost");
-                var savedList = saved.FindChunk("Shapes");
-                Program.Check(savedList.GetString("FutureListMode") == "preserve" && savedList.FindChunk("IndexExtension").GetInt32("Value") == 42, "list extensions lost");
-                for (int i = 0; i < 2; i++)
-                {
-                    var savedGroup = savedList.FindChunk("Shape", i); var savedChildren = savedGroup.FindChunk("Children"); var savedLine = savedChildren.FindChunk("Shape", 0);
-                    Program.Check(savedGroup.GetString("GroupFeature") == "future group style" && savedChildren.GetDouble("ChildFeature") == 0.75 && savedChildren.FindChunk("ChildIndexExtension").GetInt32("Value") == 3, "group extensions lost");
-                    Program.Check(savedLine.GetDouble("Opacity") == 0.5 && savedLine.GetString("Kind", 13) == "indexed shape key" && savedLine.FindChunk("Extension").GetString("Label") == "future line metadata", "leaf extensions lost");
-                    Program.Check(savedLine.GetDoubleArray("X")[0] == 35, "extension restored old geometry");
-                }
-                Program.Check(copy.Shapes[0].PersistentId != copy.Shapes[1].PersistentId, "extension copied known ID on duplicate");
+                var controller=CanvasAnnotationController.Attach(canvas);
+                Program.Check(ReferenceEquals(controller,CanvasAnnotationController.Attach(canvas)),"duplicate session");
+                Program.Check(hooks.Contains(canvas), "canvas input hook not registered");
+                controller.Session.SetTool(1);
+                var press=new GH_CanvasMouseEvent(canvas.Viewport,new MouseEventArgs(MouseButtons.Left,1,10,10,0));
+                var interaction=new AnnotationInteraction(controller,canvas,press);
+                canvas.ActiveInteraction=interaction; interaction.RespondToMouseDown(canvas,press); interaction.RespondToMouseUp(canvas,press);
+                canvas.ActiveInteraction=null;
+                Program.Check(controller.Session.Draft.Active,"draft unexpectedly lost");
+                // WinForms releases capture on normal mouse-up. The next vertex must survive it.
+                SendMessage(canvas.Handle,0x215,IntPtr.Zero,IntPtr.Zero);
+                Program.Check(controller.Session.Draft.Active,"normal capture release discarded multipoint draft");
+                // Leave a real live interaction for Dispose to release itself.
+                canvas.ActiveInteraction=new AnnotationInteraction(controller,canvas,press);
+                controller.Dispose(); controller.Dispose();
+                Program.Check(!hooks.Contains(canvas), "canvas input hook retained");
+                Program.Check(canvas.ActiveInteraction==null && CanvasAnnotationController.Count==before,"session/interaction retained");
             }
         });
-        Program.Test("nested style undo/redo preserves IDs and clears selection", () =>
+        Program.Test("headless handle/style primitives: clones, rollback and noops (no document undo)",()=>
         {
-            var c = new HopperDraw();
-            var inner = new DrawShapeGroup();
-            inner.Children.Add(new LineShape(new Point3d(10, 10, 0), new Point3d(100, 10, 0)) { OverrideColor = Color.Red });
-            var outer = new DrawShapeGroup(); outer.Children.Add(inner);
-            c.Shapes.Add(outer);
-            c.SelectedShapeIndices.Add(0);
-            string before = Program.Fingerprint(outer);
-            var action = new ShapeEditUndoAction(c, Enumerable.Empty<IGH_DocumentObject>());
-            Program.Check(!action.ExpiresSolution && !action.ExpiresDisplay, "undo expires solution/display");
-            c.SetSelectedColor(Color.Blue);
-            Program.Check(c.SelectedShapeIndices.SequenceEqual(new[] { 0 }), "style edit changed selection");
-            string after = Program.Fingerprint(c.Shapes[0]);
-            Program.Check(before != after, "nested style mutation did not change snapshot");
-            Program.Check(((DrawShapeGroup)((DrawShapeGroup)c.Shapes[0]).Children[0]).Children[0].OverrideColor == Color.Blue, "nested leaf style did not change");
-            action.Swap(null, c);
-            // Snapshot restore intentionally clears selection; recursive fingerprints include IDs and styles.
-            Program.Check(Program.Fingerprint(c.Shapes[0]) == before && !c.HasSelection, "undo changed IDs/styles or retained stale selection");
-            c.SelectedShapeIndices.Add(0);
-            action.Swap(null, c);
-            Program.Check(Program.Fingerprint(c.Shapes[0]) == after && !c.HasSelection, "redo changed IDs/styles or retained stale selection");
-        });
-        Program.Test("DrawOrder channels and grouped child styles render to real bitmaps", () =>
-        {
-            var c = new HopperDraw { LineThickness = 4 };
-            var group = new DrawShapeGroup { OverrideColor = Color.Lime, ThicknessMultiplier = 9 };
-            group.Children.Add(new LineShape(new Point3d(20, 50, 0), new Point3d(200, 50, 0)) { OverrideColor = Color.Red });
-            group.Children.Add(new LineShape(new Point3d(20, 100, 0), new Point3d(200, 100, 0)) { OverrideColor = Color.Blue, ThicknessMultiplier = 3 });
-            c.Shapes.Add(group);
-            var render = typeof(HopperDrawUIAttributes).GetMethod("Render", BindingFlags.NonPublic | BindingFlags.Instance);
-            using (var canvas = new GH_Canvas())
-            using (var bitmap = new Bitmap(250, 200))
-            using (var graphics = Graphics.FromImage(bitmap))
+            using(var canvas=new GH_Canvas())
             {
-                foreach (int order in new[] { 0, 1 })
-                {
-                    c.DrawOrder = order;
-                    foreach (var channel in new[] { GH_CanvasChannel.Groups, GH_CanvasChannel.Overlay })
-                    {
-                        graphics.Clear(Color.White);
-                        render.Invoke(c.Attributes, new object[] { canvas, graphics, channel });
-                        bool expected = order == 0 ? channel == GH_CanvasChannel.Groups : channel == GH_CanvasChannel.Overlay;
-                        Program.Check((bitmap.GetPixel(100, 50).ToArgb() == Color.Red.ToArgb()) == expected, "wrong render channel");
-                        if (expected)
-                        {
-                            Program.Check(bitmap.GetPixel(100, 100).ToArgb() == Color.Blue.ToArgb(), "group flattened color");
-                            Program.Check(bitmap.GetPixel(100, 104).ToArgb() == Color.Blue.ToArgb() && bitmap.GetPixel(100, 54).ToArgb() == Color.White.ToArgb(), "group flattened width");
-                        }
-                    }
-                }
+                var controller=CanvasAnnotationController.Attach(canvas);
+                var obj=new NativeShapeObject(new LineShape(new Point3d(20,20,0),new Point3d(200,20,0)),Color.Black,8);
+                obj.Attributes.Selected=true;
+                Program.Check(((NativeShapeAttributes)obj.Attributes).HandleAt(new PointF(20,20))==0,"endpoint region absent");
+                var press=new GH_CanvasMouseEvent(canvas.Viewport,new MouseEventArgs(MouseButtons.Left,1,20,20,0));
+                var interaction=new AnnotationInteraction(controller,canvas,press,obj,0); canvas.ActiveInteraction=interaction;
+                string before=Program.Fingerprint(obj.Shape);
+                interaction.RespondToMouseMove(canvas,new GH_CanvasMouseEvent(canvas.Viewport,new MouseEventArgs(MouseButtons.Left,1,40,80,0)));
+                Program.Check(Program.Fingerprint(obj.Shape)!=before,"handle did not edit"); interaction.Cancel(); canvas.ActiveInteraction=null;
+                Program.Check(Program.Fingerprint(obj.Shape)==before,"cancel did not restore");
+                var abandoned=new AnnotationInteraction(controller,canvas,press,obj,0);
+                abandoned.RespondToMouseMove(canvas,new GH_CanvasMouseEvent(canvas.Viewport,new MouseEventArgs(MouseButtons.Left,1,70,90,0)));
+                string current=Program.Fingerprint(obj.Shape); abandoned.Cancel(false);
+                Program.Check(Program.Fingerprint(obj.Shape)==current,"undo/deletion cancellation restored stale geometry");
+                obj.ReplaceShape(new LineShape(new Point3d(20,20,0),new Point3d(200,20,0)),false);
+                Program.Check(!AnnotationCommands.Apply(new[]{obj},"noop",s=>{}),"noop recorded");
+                Program.Check(AnnotationCommands.Apply(new[]{obj},"style",s=>s.OverrideColor=Color.Red),"style not applied");
+                Program.Check(obj.Shape.OverrideColor==Color.Red,"style bypassed replace"); controller.Dispose();
             }
         });
-        Program.Test("real controller interaction teardown releases the canvas after mouse-up and Escape",()=>
+        if(NativeShapeTests.DocumentAvailable()) Program.Test("document handle cancellation stays clean; style changes record one undo",()=>
         {
-            foreach (bool cancel in new[]{false,true})
-            using (var canvas=new GH_Canvas())
+            using(var document=new Grasshopper.Kernel.GH_Document { Enabled=false })
+            using(var canvas=new GH_Canvas())
             {
-                var owner=new HopperDraw(); owner.SetTool(1);
-                var controller=CanvasAnnotationController.Register(canvas,owner);
-                try
-                {
-                    var press=new GH_CanvasMouseEvent(canvas.Viewport,new MouseEventArgs(MouseButtons.Left,1,10,10,0));
-                    var interaction=new HopperDrawInteraction(controller,canvas,press,null,-1,-1,owner);
-                    canvas.ActiveInteraction=interaction;
-                    interaction.RespondToMouseDown(canvas,press);
-                    if (cancel) interaction.Cancel(true);
-                    else interaction.RespondToMouseUp(canvas,press);
-                    // GH calls Destroy before clearing ActiveInteraction. An exception here traps all later input.
-                    canvas.ActiveInteraction=null;
-                    Program.Check(canvas.ActiveInteraction==null,"Completed interaction still captures the canvas");
-                    Program.Check(owner.Draft.Active==!cancel,"Teardown changed draft cancellation semantics");
-                    owner.ExitDrawing();
-                }
-                finally { controller.Remove(owner); }
+                canvas.Document=document; var controller=CanvasAnnotationController.Attach(canvas);
+                var obj=new NativeShapeObject(new LineShape(new Point3d(20,20,0),new Point3d(200,20,0)),Color.Black,8);
+                document.AddObject(obj,false); obj.Attributes.Selected=true; document.IsModified=false;
+                var press=new GH_CanvasMouseEvent(canvas.Viewport,new MouseEventArgs(MouseButtons.Left,1,20,20,0));
+                var interaction=new AnnotationInteraction(controller,canvas,press,obj,0); canvas.ActiveInteraction=interaction;
+                string original=Program.Fingerprint(obj.Shape); int count=document.UndoServer.UndoCount;
+                interaction.RespondToMouseMove(canvas,new GH_CanvasMouseEvent(canvas.Viewport,new MouseEventArgs(MouseButtons.Left,1,40,80,0)));
+                interaction.Cancel(); canvas.ActiveInteraction=null;
+                Program.Check(!document.IsModified && document.UndoServer.UndoCount==count && Program.Fingerprint(obj.Shape)==original,"cancel dirtied or recorded");
+                Program.Check(AnnotationCommands.Apply(new[]{obj},"style",s=>s.OverrideColor=Color.Red),"style rejected");
+                Program.Check(document.UndoServer.UndoCount==count+1,"style must record exactly one undo");
+                document.UndoServer.PerformUndo(); Program.Check(Program.Fingerprint(obj.Shape)==original,"style undo failed");
+                controller.Dispose();
             }
         });
+        else Console.WriteLine("SKIP (requires Rhino runtime): document handle cancellation and style undo recording");
+
     }
 }
+

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -133,7 +133,7 @@ namespace hopperdraw
                         FillColor(AnnotationMenuBuilder.FillColors[i - 1]); return "Fill: " + AnnotationMenuBuilder.FillNames[i - 1];
                     }
                     Color? color = i == 0 ? (Color?)null : AnnotationMenuBuilder.Colors[i - 1];
-                    string name = i == 0 ? "component color" : AnnotationMenuBuilder.ColorNames[i - 1];
+                    string name = i == 0 ? "default black" : AnnotationMenuBuilder.ColorNames[i - 1];
                     if (text) { TextColor(color); return "Text color: " + name; }
                     StrokeColor(color); return "Color: " + name;
                 case StyleKeyRow.Upper:
@@ -180,8 +180,8 @@ namespace hopperdraw
     // Session pen of the drawing owner: the text pen for the Text tool, otherwise the geometric pen.
     internal sealed class PenTarget : StyleTarget
     {
-        private readonly HopperDraw _owner;
-        internal PenTarget(HopperDraw owner) { _owner = owner; }
+        private readonly DrawingSession _owner;
+        internal PenTarget(DrawingSession owner) { _owner = owner; }
         private bool Text => _owner.DrawMode == 5;
         // The geometric pen keeps colour/width/dash in component fields (they follow the inputs until
         // overridden); a frame sample reads the effective pen, fill included.
@@ -207,39 +207,17 @@ namespace hopperdraw
         internal override void ApplyText(string name, Action<TextShape> change) { change(_owner.TextPen); _owner.Redraw(); }
     }
 
-    // Selected leaves across owners: the same one-record transactions as the right-click menu.
+    // Only directly selected native annotations; selected groups are not expanded.
     internal sealed class SelectionTarget : StyleTarget
     {
-        private readonly HopperDraw[] _owners;
-        private DrawShape[] _shapes;
-        internal SelectionTarget(IEnumerable<HopperDraw> owners) { _owners = owners.Where(o => o.HasSelection).ToArray(); }
-        internal override Color Basis => _owners.Length > 0 ? _owners[0].BorderColor : Color.Black;
-        // Read once per target: the bar asks many times per paint, and the host builds a new target per refresh.
-        internal override DrawShape[] Shapes => _shapes ?? (_shapes = _owners.SelectMany(o => o.SelectionLeaves).ToArray());
-        internal override void Apply(string name, Action<DrawShape> change, bool fill = false, bool cloud = false)
-        {
-            AnnotationCommands.Apply(_owners, name, leaf =>
-            {
-                if (fill && !leaf.SupportsFill) return false;
-                if (cloud && !leaf.SupportsCloud) return false;
-                var candidate = new LineShape();
-                leaf.CopyStyleTo(candidate);
-                change(candidate);
-                return !leaf.SameStyle(candidate);
-            }, change);
-            _shapes = null;
-        }
-        internal override void ApplyText(string name, Action<TextShape> change)
-        {
-            AnnotationCommands.Apply(_owners, name, leaf =>
-            {
-                if (!(leaf is TextShape text)) return false;
-                var copy = (TextShape)text.Clone();
-                change(copy);
-                return !text.SameText(copy);
-            }, leaf => change((TextShape)leaf));
-            _shapes = null;
-        }
+        private readonly NativeShapeObject[] _objects;
+        internal SelectionTarget(IEnumerable<NativeShapeObject> objects) { _objects = objects.Where(o => !o.IsOpaque).ToArray(); }
+        internal override Color Basis => Color.Black;
+        internal override DrawShape[] Shapes => _objects.Select(o => { o.Attributes.PerformLayout(); return o.Shape; }).ToArray();
+        internal override void Apply(string name, Action<DrawShape> change, bool fill = false, bool cloud = false) =>
+            AnnotationCommands.Apply(_objects, name, s => { if ((!fill || s.SupportsFill) && (!cloud || s.SupportsCloud)) change(s); });
+        internal override void ApplyText(string name, Action<TextShape> change) =>
+            AnnotationCommands.Apply(_objects, name, s => { if (s is TextShape text) change(text); });
     }
 
     // The text being typed. Changes stay in the edit buffer and are written with the text on commit.

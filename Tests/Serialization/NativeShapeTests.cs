@@ -44,7 +44,7 @@ internal static class NativeShapeTests
                 var loaded = new NativeShapeObject();
                 Program.Check(copy.ExtractObject(loaded, "Native"), "native extract failed");
                 Program.Check(loaded.InstanceGuid == original.InstanceGuid && loaded.Attributes.Pivot == original.Attributes.Pivot, "identity/pivot lost");
-                Program.Check(loaded.OnTop == onTop && loaded.BaseColor.ToArgb() == Color.Purple.ToArgb() && loaded.BaseWidth == 3, "layer/base style lost");
+                Program.Check(loaded.OnTop == onTop && loaded.BaseColor.ToArgb() == Color.Black.ToArgb() && loaded.BaseWidth == 8, "layer/base style lost");
                 Program.Check(Program.Fingerprint(loaded.Shape) == Program.Fingerprint(original.Shape), "shape shifted or style lost");
                 Program.Check(loaded.Exposure == GH_Exposure.hidden && !typeof(IGH_Component).IsAssignableFrom(loaded.GetType()), "native object exposed or a component");
             }
@@ -116,6 +116,8 @@ internal static class NativeShapeTests
                 var oldShape = copied.InstanceGuid; var oldGroup = copiedGroup.InstanceGuid;
                 // The same two primitives used by GH_Document.MutateAllIds, without a document.
                 copied.Attributes.NewInstanceGuid(); copiedGroup.Attributes.NewInstanceGuid();
+                ((IGH_InstanceGuidDependent)copied).InstanceGuidsChanged(new SortedDictionary<Guid, Guid> { { oldShape,copied.InstanceGuid } });
+                Program.Check(copied.Shape.PersistentId!=shape.Shape.PersistentId,"pasted text/editor identity collides with source");
                 ((IGH_InstanceGuidDependent)copiedGroup).InstanceGuidsChanged(new SortedDictionary<Guid, Guid>
                     { { oldShape, copied.InstanceGuid }, { oldGroup, copiedGroup.InstanceGuid } });
                 Program.Check(copied.InstanceGuid != shape.InstanceGuid && copiedGroup.InstanceGuid != group.InstanceGuid, "IDs not regenerated");
@@ -175,9 +177,9 @@ internal static class NativeShapeTests
                     Program.Check(attributes.IsPickRegion(new RectangleF(0, 0, 250, 250), GH_PickBox.Window), "window did not include shape");
                     Program.Check(Math.Abs(attributes.Bounds.Top - 14) < .001 && Math.Abs(attributes.Bounds.Right - 226) < .001, "stroke missing from bounds");
                 }
-                shape.OnTop = true; shape.Attributes.Selected = true; graphics.Clear(Color.White);
+                shape.OnTop = false; shape.Attributes.Selected = true; graphics.Clear(Color.White);
                 attributes.Draw(graphics, GH_CanvasChannel.Overlay, 1);
-                Program.Check(bitmap.GetPixel(100, 14).ToArgb() != Color.White.ToArgb(), "selection outline missing");
+                Program.Check(Enumerable.Range(12,16).Any(x => Enumerable.Range(12,16).Any(y => bitmap.GetPixel(x,y).ToArgb() != Color.White.ToArgb())), "selection handles missing");
             }
         });
 
@@ -188,7 +190,7 @@ internal static class NativeShapeTests
             {
                 var shape = Native(new FrameShape(new Point3d(-500, -500, 0), new Point3d(500, -500, 0),
                     new Point3d(500, 500, 0), new Point3d(-500, 500, 0)) { FillColor = Color.LightBlue });
-                var component = new HopperDraw();
+                var component = new TestComponent();
                 var parameter = new Param_Number(); parameter.CreateAttributes();
                 component.Attributes.Pivot = new PointF(0, 0); parameter.Attributes.Pivot = new PointF(250, 0);
                 if (shapeFirst) document.AddObject(shape, false);
@@ -210,7 +212,7 @@ internal static class NativeShapeTests
 
         Program.Test("headless pick precedence checks real component/parameter attribute regions in either order", () =>
         {
-            var component = new HopperDraw(); var parameter = new Param_Number(); parameter.CreateAttributes();
+            var component = new TestComponent(); var parameter = new Param_Number(); parameter.CreateAttributes();
             component.Attributes.Pivot = new PointF(0, 0); parameter.Attributes.Pivot = new PointF(250, 0);
             component.Attributes.ExpireLayout(); component.Attributes.PerformLayout();
             parameter.Attributes.ExpireLayout(); parameter.Attributes.PerformLayout();
@@ -233,7 +235,10 @@ internal static class NativeShapeTests
             RegisterTypes();
             using(var document=new GH_Document { Enabled=false })
             {
-                var owner=new HopperDraw(); document.AddObject(owner,false);
+                using(var canvas=new GH_Canvas())
+                {
+                canvas.Document=document;
+                var owner=CanvasAnnotationController.Attach(canvas).Session;
                 foreach(var model in new DrawShape[] { Frame(), new LineShape(new Point3d(0,0,0),new Point3d(100,0,0)),
                     new PolylineShape(new[] { new Point3d(0,0,0),new Point3d(100,50,0) }.ToList()),
                     new CurveShape(new[] { new Point3d(0,0,0),new Point3d(100,0,0) }.ToList()),
@@ -243,9 +248,10 @@ internal static class NativeShapeTests
                     owner.CompleteDraft(model);
                     Program.Check(document.UndoServer.UndoCount == undoCount + 1, "creation must record exactly one undo");
                     var native=document.Objects.OfType<NativeShapeObject>().Last();
-                    Program.Check(owner.Shapes.Count==0 && native.Attributes.Selected && !native.OnTop,"creation routing/selection/layer failed");
+                    Program.Check(native.Attributes.Selected && !native.OnTop,"creation routing/selection/layer failed");
                     document.UndoServer.PerformUndo(); Program.Check(!document.Objects.Contains(native),"add undo failed");
                     document.UndoServer.PerformRedo();
+                }
                 }
             }
         });
@@ -258,7 +264,7 @@ internal static class NativeShapeTests
                 var obj = Native(model);
                 obj.Attributes.Pivot = new PointF(70, 90); obj.Attributes.ExpireLayout(); obj.Attributes.PerformLayout();
                 var undo = new NativeShapeUndoAction(obj); string before = Program.Fingerprint(obj.Shape);
-                var edit = ShapeEditUndoAction.CloneForSnapshot(obj.Shape); edit.OverrideColor = Color.Red; obj.ReplaceShape(edit);
+                var edit = ShapeSnapshot.Clone(obj.Shape); edit.OverrideColor = Color.Red; obj.ReplaceShape(edit);
                 string after = Program.Fingerprint(obj.Shape);
                 var editedPoint = obj.Shape.GetPoints()[0]; var pivot = obj.Attributes.Pivot;
                 obj.Attributes.Pivot = new PointF(pivot.X + 25, pivot.Y + 10); obj.Attributes.ExpireLayout(); obj.Attributes.PerformLayout();
@@ -316,7 +322,7 @@ internal static class NativeShapeTests
         else Console.WriteLine("SKIP (requires Rhino runtime): " + name);
     }
 
-    private static bool DocumentAvailable()
+    internal static bool DocumentAvailable()
     {
         try
         {
@@ -332,6 +338,14 @@ internal static class NativeShapeTests
         }
     }
 
+    private sealed class TestComponent : GH_Component
+    {
+        internal TestComponent() : base("Test","Test","Test","Test","Test") { CreateAttributes(); }
+        public override Guid ComponentGuid => new Guid("792b175d-4a04-4014-818b-b1fd9a25dd45");
+        protected override void RegisterInputParams(GH_InputParamManager p) { p.AddNumberParameter("Number","N","N",GH_ParamAccess.item); }
+        protected override void RegisterOutputParams(GH_OutputParamManager p) { }
+        protected override void SolveInstance(IGH_DataAccess d) { }
+    }
     private sealed class TestAssemblyInfo : GH_AssemblyInfo
     {
         public override string Name => "NativeShape headless guardrails";

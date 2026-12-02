@@ -36,7 +36,7 @@ namespace hopperdraw
             float s=Math.Max(1,dpi/96),margin=Math.Min(8*s,Math.Max(0,canvas.Width/4f)),height=Math.Min(20*s,Math.Max(0,canvas.Height));
             return new RectangleF(margin,Math.Max(0,canvas.Height-clearance-4*s-height),Math.Max(0,canvas.Width-2*margin),height);
         }
-        internal static void Hint(GH_Canvas canvas,HopperDraw owner,AnnotationHintClock clock,bool editing,float clearance)
+        internal static void Hint(GH_Canvas canvas,DrawingSession owner,AnnotationHintClock clock,bool editing,float clearance)
         {
             if(owner==null || canvas?.Graphics==null) return;
             float alpha=clock.Alpha;

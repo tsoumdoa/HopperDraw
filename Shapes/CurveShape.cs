@@ -49,7 +49,7 @@ namespace hopperdraw
         {
             var clone = new CurveShape(new List<Point3d>(Points), Closed)
             {
-                Id = HopperDraw.GetNextId()
+                Id = NextId()
             };
             CopyStyleTo(clone);
             CopyArchiveStateTo(clone);

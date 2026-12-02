@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Forms;
@@ -30,7 +30,7 @@ namespace hopperdraw
             {"Drawing","&Drawing"},{"Selection","&Selection"},{"Select all annotations","Select &all annotations"},
             {"Select unreadable annotation records","Select &unreadable annotation records"},{"Clear all annotations","&Clear all annotations"},
             {"Enter drawing mode","&Enter drawing mode"},{"Tool","&Tool"},{"Pen","&Pen"},
-            {"Reset pen to component defaults","&Reset pen to component defaults"},{"Exit drawing mode","E&xit drawing mode"},
+            {"Reset pen","&Reset pen"},{"Exit drawing mode","E&xit drawing mode"},
             {"Stroke","&Stroke"},{"Fill","&Fill"},{"Text","&Text"},{"Use selection style for drawing","&Use selection style for drawing"},
             {"Bring to front","&Bring to front"},{"Send to back","Send to bac&k"},{"Group","&Group"},{"Ungroup","U&ngroup"},
             {"Duplicate","&Duplicate"},{"Delete","D&elete"},{"Line","&Line"},{"Polyline","&Polyline"},{"Frame","F&rame"},
@@ -40,7 +40,7 @@ namespace hopperdraw
             {"Opacity","Op&acity"},{"Hatch","&Hatch"},{"Hatch scale","Hatch &scale"},{"Hatch background","Hatch bac&kground"},
             {"Ink","&Ink"},{"Grey","Gre&y"},{"Red","&Red"},{"Amber","&Amber"},{"Green","&Green"},{"Blue","&Blue"},
             {"White","&White"},{"Soft grey","Soft gre&y"},{"Soft red","Soft &red"},{"Soft amber","Soft &amber"},{"Soft green","Soft &green"},{"Soft blue","Soft &blue"},
-            {"Recent colors","R&ecent colors"},{"Custom…","&Custom…"},{"Use component color","&Use component color"},
+            {"Recent colors","R&ecent colors"},{"Custom…","&Custom…"},{"Use default black","Use default &black"},{"Behind wires","&Behind wires"},{"On top","On &top"},
             {"Solid","&Solid"},{"Dash","&Dash"},{"Dot","D&ot"},{"Dash-dot","Dash-dot (&A)"},{"Dash-dot-dot","Dash-dot-dot (&T)"},
             {"Diagonal","&Diagonal"},{"CrossHatch","&CrossHatch"},{"Concrete","C&oncrete"},{"Earth","&Earth"},
             {"Insulation","&Insulation"},{"Brick","&Brick"},{"Grid","&Grid"},{"Dots","Do&ts"},{"Horizontal","&Horizontal"},{"Vertical","&Vertical"},
