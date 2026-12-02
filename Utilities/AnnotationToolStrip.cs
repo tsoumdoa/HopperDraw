@@ -91,13 +91,9 @@ namespace hopperdraw
                 }
                 else
                 {
-                    var center=Centered(box,14*S,18*S);
-                    using(var pen=new Pen(Ink,1.6f*S))
-                    {
-                        e.Graphics.DrawRectangle(pen,center.X,center.Y+7*S,center.Width,10*S);
-                        if(_session.Locked) e.Graphics.DrawArc(pen,center.X+3*S,center.Y,8*S,13*S,180,180);
-                        else e.Graphics.DrawArc(pen,center.X+7*S,center.Y,8*S,13*S,180,180);
-                    }
+                    // No key letter: centred across the cell, on the same glyph row as the tools.
+                    var glyph=Centered(box,17*S,17*S); glyph.Offset(0,-2*S);
+                    ToolGlyph.DrawLock(e.Graphics,_session.Locked,glyph,Ink,1.6f*S);
                 }
             }
         }
