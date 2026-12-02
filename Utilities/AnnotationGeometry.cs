@@ -15,10 +15,9 @@ namespace hopperdraw
         private sealed class StrokeCache { internal PointF[] Key; internal bool Closed; internal double CloudSize; internal PointF[] Stroke; internal RectangleF Bounds; }
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DrawShape, StrokeCache> Cache =
             new System.Runtime.CompilerServices.ConditionalWeakTable<DrawShape, StrokeCache>();
-        private static bool IsClosed(DrawShape shape) => shape is TextShape || shape is FrameShape || shape is EllipseShape || shape is PolylineShape p && p.Closed || shape is CurveShape c && c.Closed;
         private static StrokeCache Leaf(DrawShape shape)
         {
-            bool closed = IsClosed(shape);
+            bool closed = shape.HasClosedBoundary;
             var cache = Cache.GetValue(shape, _ => new StrokeCache());
             if (cache.Key != null && cache.Closed == closed && cache.CloudSize == shape.CloudSize && SamePoints(shape, cache.Key)) return cache;
             var points = BoundaryPoints(shape);
@@ -83,7 +82,7 @@ namespace hopperdraw
                 if (curve.Closed && points.Length > 2) path.AddClosedCurve(points, .5f);
                 else path.AddCurve(points, .5f);
             }
-            else if (IsClosed(shape) && points.Length > 2) path.AddPolygon(points);
+            else if (shape.HasClosedBoundary && points.Length > 2) path.AddPolygon(points);
             else path.AddLines(points);
             if (cloud && Clouded(shape))
             {
@@ -92,6 +91,13 @@ namespace hopperdraw
             }
             return path;
         }
+
+        internal static void DrawBoundary(DrawShape shape, Graphics graphics, Pen pen)
+        {
+            using (var boundary = Boundary(shape))
+                if (boundary.PointCount > 0) graphics.DrawPath(pen, boundary);
+        }
+
         private static PointF[] Flatten(DrawShape shape, bool cloud = true)
         {
             using (var path = Boundary(shape, cloud))
@@ -125,6 +131,14 @@ namespace hopperdraw
             if (shape is OpaqueShape) return false;
             return HitLeaf(shape,point,tolerance,StyleValidation.EffectiveWidth(width,shape.ThicknessMultiplier),interior);
         }
+        internal static (bool hit, int pointIndex) HitWithHandles(DrawShape shape, PointF point, float tolerance, float effectiveWidth)
+        {
+            var points = shape.GetPoints();
+            for (int i = 0; i < points.Length; i++)
+                if (GeometryUtilities.Distance(point, points[i]) <= tolerance) return (true, i);
+            return (HitLeaf(shape, point, tolerance, effectiveWidth), -1);
+        }
+
         // Public shape HitTest receives an already-effective width; controller picking receives a base width.
         internal static bool HitLeaf(DrawShape shape, PointF point, float tolerance, float effectiveWidth, bool interior = true)
         {

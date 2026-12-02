@@ -32,7 +32,11 @@ namespace hopperdraw
         public HatchPattern Hatch { get; set; }
         public double HatchScale { get; set; } = 1;
         public Color? HatchBackground { get; set; }
-        public bool SupportsFill => this is TextShape || this is FrameShape || this is EllipseShape || this is PolylineShape p && p.Closed || this is CurveShape c && c.Closed;
+        public bool SupportsFill => HasClosedBoundary;
+        internal bool HasClosedBoundary =>
+            this is TextShape || this is FrameShape || this is EllipseShape ||
+            this is PolylineShape polyline && polyline.Closed ||
+            this is CurveShape curve && curve.Closed;
         internal bool VisibleFill => SupportsFill && FillColor.HasValue && FillOpacity > 0 &&
             (Math.Round(FillColor.Value.A * Math.Min(1,FillOpacity)) > 0 || Hatch != HatchPattern.None && Math.Round(HatchBackground.GetValueOrDefault().A * Math.Min(1,FillOpacity)) > 0) &&
             HasArea;

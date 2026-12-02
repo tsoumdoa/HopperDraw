@@ -1,9 +1,5 @@
-using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Linq;
-using GH_IO.Serialization;
 using Rhino.Geometry;
 
 namespace hopperdraw
@@ -18,18 +14,11 @@ namespace hopperdraw
 
         protected override int ShapeType => 3;
 
-        public override void Render(Graphics g, Pen pen, float thickness)
-        {
-            using (var boundary = AnnotationGeometry.Boundary(this))
-                if (boundary.PointCount > 0) g.DrawPath(pen, boundary);
-        }
+        public override void Render(Graphics g, Pen pen, float thickness) =>
+            AnnotationGeometry.DrawBoundary(this, g, pen);
 
-        public override (bool hit, int pointIndex) HitTest(PointF pt, float tolerance, float thickness)
-        {
-            var points = GetPoints();
-            for (int i=0;i<points.Length;i++) if (GeometryUtilities.Distance(pt,points[i]) <= tolerance) return (true,i);
-            return (AnnotationGeometry.HitLeaf(this,pt,tolerance,thickness),-1);
-        }
+        public override (bool hit, int pointIndex) HitTest(PointF pt, float tolerance, float thickness) =>
+            AnnotationGeometry.HitWithHandles(this, pt, tolerance, thickness);
 
         public override PointF[] GetPoints() => Points.ToPointFArray();
 
