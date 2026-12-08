@@ -9,10 +9,14 @@ namespace hopperdraw
 {
     // What the style bar edits: the session pen, the selected annotations, or the text being typed.
     // Shapes are read for display; every write is one named change, so each target keeps its own
-    // transaction rule (session-only pen, one undo record per command, or the uncommitted edit buffer).
+    // transaction rule (current style, one undo record per command, or the uncommitted edit buffer).
     internal abstract class StyleTarget
     {
-        internal static readonly float[] Widths = { .5f, 1f, 2f, 3f, 5f };
+        internal static readonly float[] Widths = { .25f, .5f, 1f, 2f };
+        internal static readonly string[] WidthNames = { "S", "M", "L", "XL" };
+        internal readonly CurrentStyle Current;
+        protected StyleTarget(CurrentStyle current) { Current = current ?? CurrentStyle.Shared; }
+        internal void ResetStyle() => Current.Reset();
         internal static readonly double[] Sizes = { .5, .75, 1, 1.5, 2, 3, 4 };
         internal static readonly double[] Opacities = { .1, .25, .5, .75, 1 };
         internal static readonly double[] Clouds = { 0, 24, 48, 96 };
@@ -24,8 +28,8 @@ namespace hopperdraw
         internal virtual DrawShape[] CloudShapes => Shapes.Where(s => s.SupportsCloud).ToArray();
         internal virtual TextShape[] Texts => Shapes.OfType<TextShape>().ToArray();
         // fill: the change belongs to the fill layer and only reaches shapes that can be filled.
-        internal abstract void Apply(string name, Action<DrawShape> change, bool fill = false, bool cloud = false);
-        internal abstract void ApplyText(string name, Action<TextShape> change);
+        protected abstract void Apply(string name, Action<DrawShape> change, bool fill = false, bool cloud = false);
+        protected abstract void ApplyText(string name, Action<TextShape> change);
 
         // True when every shape agrees; value is the first shape's either way (shown as the preview).
         internal static bool Uniform<TShape, T>(TShape[] shapes, Func<TShape, T> get, out T value)
@@ -35,23 +39,35 @@ namespace hopperdraw
             return shapes.Length > 0 && shapes.All(s => EqualityComparer<T>.Default.Equals(get(s), first));
         }
 
-        // Choosing a stroke attribute for something that has no stroke at all (a text box, a pen set to None)
-        // also shows the stroke. A mixed selection keeps each shape's visibility: recolouring lines must not
-        // put borders on the texts selected with them.
-        private void Stroke(string name, Action<DrawShape> change)
+        private void Edit(string name, StyleAttribute attribute, object value, Action<DrawShape> change, bool fill = false)
+        {
+            var eligible = fill ? FillShapes : Shapes;
+            if (eligible.Length == 0) return;
+            Apply(name, change, fill);
+            Current.Update(attribute, value, eligible.Any(s => !(s is TextShape)), eligible.Any(s => s is TextShape));
+        }
+        private void EditText(string name, StyleAttribute attribute, object value, Action<TextShape> change)
+        {
+            if (Texts.Length == 0) return;
+            ApplyText(name, change);
+            Current.Update(attribute, value, false, true);
+        }
+        // Revealing a selected stroke is local to that selection; remembering width or colour
+        // must not reveal a different pen's stroke or text border.
+        private void Stroke(string name, StyleAttribute attribute, object value, Action<DrawShape> change)
         {
             var shapes = Shapes;
             bool reveal = shapes.Length > 0 && shapes.All(s => !s.StrokeVisible);
-            Apply(name, s => { change(s); if (reveal) s.StrokeVisible = true; });
+            Edit(name, attribute, value, s => { change(s); if (reveal) s.StrokeVisible = true; });
         }
         internal void StrokeColor(Color? color)
         {
-            AnnotationMenuBuilder.Remember(color);
-            Stroke("Change color", s => s.OverrideColor = color);
+            AnnotationMenuBuilder.Remember(color, Current);
+            Stroke("Change color", StyleAttribute.StrokeColor, color, s => s.OverrideColor = color);
         }
-        internal void StrokeNone() => Apply("Change stroke visibility", s => s.StrokeVisible = false);
-        internal void StrokeWidth(float width) => Stroke("Change thickness", s => s.ThicknessMultiplier = width);
-        internal void StrokeDash(DashStyle dash) => Stroke("Change line type", s => s.LineType = dash);
+        internal void StrokeNone() => Edit("Change stroke visibility", StyleAttribute.StrokeVisible, false, s => s.StrokeVisible = false);
+        internal void StrokeWidth(float width) => Stroke("Change thickness", StyleAttribute.Width, width, s => s.ThicknessMultiplier = width);
+        internal void StrokeDash(DashStyle dash) => Stroke("Change line type", StyleAttribute.Dash, dash, s => s.LineType = dash);
         internal void Cloud(double size)
         {
             var eligible = CloudShapes;
@@ -61,20 +77,26 @@ namespace hopperdraw
         }
         internal void FillColor(Color? color)
         {
-            AnnotationMenuBuilder.Remember(color);
-            Apply("Change fill color", s => s.FillColor = color, true);
+            AnnotationMenuBuilder.Remember(color, Current);
+            Edit("Change fill color", StyleAttribute.FillColor, color, s => s.FillColor = color, true);
         }
-        internal void FillOpacity(double opacity) => Apply("Change fill opacity", s => s.FillOpacity = opacity, true);
-        // The fill colour is the hatch ink, so a hatch chosen with no fill gets the palette's ink instead of staying invisible.
-        internal void Hatch(HatchPattern pattern) => Apply("Change hatch", s =>
+        internal void FillOpacity(double opacity) => Edit("Change fill opacity", StyleAttribute.FillOpacity, opacity, s => s.FillOpacity = opacity, true);
+        // Revealing a hatch's ink is local; only the chosen pattern is remembered.
+        internal void Hatch(HatchPattern pattern) => Edit("Change hatch", StyleAttribute.Hatch, pattern, s =>
         {
             s.Hatch = pattern;
             if (pattern != HatchPattern.None && !s.FillColor.HasValue) s.FillColor = AnnotationMenuBuilder.Colors[0];
         }, true);
+        internal void HatchScale(double scale) => Edit("Change hatch scale", StyleAttribute.HatchScale, scale, s => s.HatchScale = scale, true);
+        internal void HatchBackground(Color? color)
+        {
+            AnnotationMenuBuilder.Remember(color, Current);
+            Edit("Change hatch background", StyleAttribute.HatchBackground, color, s => s.HatchBackground = color, true);
+        }
 
         private static void FitBox(TextShape text) { if (text.BoxWidth.HasValue) text.BoxWidth = text.ClampBoxWidth(text.BoxWidth.Value); }
-        internal void Preset(TextStylePreset preset) => ApplyText("Change text style", t => { t.SetPreset(preset); FitBox(t); });
-        internal void Size(double size) => ApplyText("Change text size", t => { t.SizeMultiplier = size; FitBox(t); });
+        internal void Preset(TextStylePreset preset) => EditText("Change text style", StyleAttribute.Preset, preset, t => { t.SetPreset(preset); FitBox(t); });
+        internal void Size(double size) => EditText("Change text size", StyleAttribute.Size, size, t => { t.SizeMultiplier = size; FitBox(t); });
         // Steps through the preset sizes from the first text's size; a no-op at either end.
         internal void StepSize(int direction)
         {
@@ -88,17 +110,17 @@ namespace hopperdraw
         internal void ToggleBold()
         {
             bool on = !(Uniform(Texts, t => t.Bold, out bool bold) && bold);
-            ApplyText("Change text bold", t => t.Bold = on);
+            EditText("Change text bold", StyleAttribute.Bold, on, t => t.Bold = on);
         }
         internal void ToggleItalic()
         {
             bool on = !(Uniform(Texts, t => t.Italic, out bool italic) && italic);
-            ApplyText("Change text italic", t => t.Italic = on);
+            EditText("Change text italic", StyleAttribute.Italic, on, t => t.Italic = on);
         }
         internal void TextColor(Color? color)
         {
-            AnnotationMenuBuilder.Remember(color);
-            ApplyText("Change text color", t => t.TextColorOverride = color);
+            AnnotationMenuBuilder.Remember(color, Current);
+            EditText("Change text color", StyleAttribute.TextColor, color, t => t.TextColorOverride = color);
         }
 
         // Number colors target glyphs when only text is selected.
@@ -139,70 +161,74 @@ namespace hopperdraw
         }
     }
 
-    // Session pen of the drawing owner: the text pen for the Text tool, otherwise the geometric pen.
+    // Samples always read the process-wide style. Only a pending cloud belongs to the canvas.
     internal sealed class PenTarget : StyleTarget
     {
         private readonly DrawingSession _owner;
         internal DrawingSession Owner => _owner;
-        internal PenTarget(DrawingSession owner) { _owner = owner; }
-        private bool Text => _owner.DrawMode == 5;
-        // A frame sample reads the geometric pen, including fill and cloud settings.
-        private DrawShape Sample() { var sample = new FrameShape(); _owner.ApplyPen(sample); return sample; }
-        internal override Color Basis => _owner.BorderColor;
-        internal override DrawShape[] Shapes => new[] { Text ? _owner.TextPen : Sample() };
-        internal override DrawShape[] FillShapes => _owner.DrawMode == 0 ? new DrawShape[0] : Shapes;
-        internal override DrawShape[] CloudShapes => _owner.DrawMode == 0 ? new DrawShape[0] : Shapes;
-        internal override TextShape[] Texts => Text ? new[] { _owner.TextPen } : new TextShape[0];
-        internal override void Apply(string name, Action<DrawShape> change, bool fill = false, bool cloud = false)
+        private readonly bool _text;
+        internal PenTarget(DrawingSession owner, bool? text = null) : base(owner.CurrentStyle) { _owner = owner; _text = text ?? owner.DrawMode == 5; }
+        private DrawShape Sample()
+
         {
-            if ((fill || cloud) && _owner.DrawMode == 0) return;
-            if (Text) { change(_owner.TextPen); _owner.Redraw(); return; }
-            var pen = Sample();
-            int? color = pen.OverrideColor?.ToArgb(); float width = pen.ThicknessMultiplier; var dash = pen.LineType;
-            change(pen);
-            pen.CopyStyleTo(_owner.PenStyle);
-            // Update the session stroke fields only when their values actually change.
-            if (color != pen.OverrideColor?.ToArgb() || width != pen.ThicknessMultiplier || dash != pen.LineType)
-                _owner.Pen(pen.OverrideColor, pen.ThicknessMultiplier, pen.LineType);
-            else _owner.Redraw();
+            DrawShape sample = _text ? (DrawShape)Current.TextSample() : Current.GeometrySample();
+            sample.CloudSize = _owner.PendingCloud;
+            if (_owner.PendingCloudStroke) sample.StrokeVisible = true;
+            return sample;
         }
-        internal override void ApplyText(string name, Action<TextShape> change) { change(_owner.TextPen); _owner.Redraw(); }
+        internal override Color Basis => _owner.BorderColor;
+        internal override DrawShape[] Shapes => new[] { Sample() };
+        internal override DrawShape[] FillShapes => _owner.DrawMode == 0 && !_text ? new DrawShape[0] : Shapes;
+        internal override DrawShape[] CloudShapes => FillShapes;
+        protected override void Apply(string name, Action<DrawShape> change, bool fill = false, bool cloud = false)
+        {
+            var sample = Sample();
+            bool visible = sample.StrokeVisible; int? fillColor = sample.FillColor?.ToArgb();
+            change(sample);
+            if (cloud) { _owner.PendingCloud = sample.CloudSize; _owner.PendingCloudStroke = sample.CloudSize > 0 && sample.StrokeVisible; }
+            // This is the pen itself, so its local reveal/hatch-ink effects belong to current style.
+            // Selection and editor targets never copy these incidental changes into another pen.
+            if (!cloud && visible != sample.StrokeVisible)
+            {
+                _owner.PendingCloudStroke = false;
+                Current.Update(StyleAttribute.StrokeVisible, sample.StrokeVisible, !_text, _text);
+            }
+            if (!cloud && fillColor != sample.FillColor?.ToArgb())
+                Current.Update(StyleAttribute.FillColor, sample.FillColor, !_text, _text);
+            _owner.Redraw();
+        }
+        protected override void ApplyText(string name, Action<TextShape> change) { _owner.Redraw(); }
     }
 
-    // Only directly selected native annotations; selected groups are not expanded.
+    // Only directly selected native annotations; constructing or reading the target changes no style.
     internal sealed class SelectionTarget : StyleTarget
     {
         private readonly NativeShapeObject[] _objects;
-        internal SelectionTarget(IEnumerable<NativeShapeObject> objects) { _objects = objects.Where(o => !o.IsOpaque).ToArray(); }
+        internal SelectionTarget(IEnumerable<NativeShapeObject> objects, CurrentStyle current = null) : base(current) { _objects = objects.Where(o => !o.IsOpaque).ToArray(); }
         internal override Color Basis => Color.Black;
         internal override DrawShape[] Shapes => _objects.Select(o => { o.Attributes.PerformLayout(); return o.Shape; }).ToArray();
-        internal override void Apply(string name, Action<DrawShape> change, bool fill = false, bool cloud = false) =>
+        protected override void Apply(string name, Action<DrawShape> change, bool fill = false, bool cloud = false) =>
             AnnotationCommands.Apply(_objects, name, s => { if ((!fill || s.SupportsFill) && (!cloud || s.SupportsCloud)) change(s); });
-        internal override void ApplyText(string name, Action<TextShape> change) =>
+        protected override void ApplyText(string name, Action<TextShape> change) =>
             AnnotationCommands.Apply(_objects, name, s => { if (s is TextShape text) change(text); });
     }
 
-    // The text being typed. Changes stay in the edit buffer and are written with the text on commit.
+    // Formatting either new or existing text writes the named attribute through; geometry stays in the buffer.
     internal sealed class TextEditTarget : StyleTarget
     {
         private readonly TextEditSession _session;
-        private readonly TextShape _pen;
         private readonly Action _changed;
-        // pen: the text pen kept in step while typing a new text with the Text tool, so the next text starts
-        // the same way. Editing an existing text leaves the pen alone, like every other selection styling.
-        internal TextEditTarget(TextEditSession session, TextShape pen, Action changed) { _session = session; _pen = pen; _changed = changed; }
+        internal TextEditTarget(TextEditSession session, CurrentStyle current, Action changed) : base(current) { _session = session; _changed = changed; }
         internal override Color Basis => _session.Owner.BorderColor;
         internal override DrawShape[] Shapes => new DrawShape[] { _session.Draft };
-        internal override void Apply(string name, Action<DrawShape> change, bool fill = false, bool cloud = false)
+        protected override void Apply(string name, Action<DrawShape> change, bool fill = false, bool cloud = false)
         {
             change(_session.Draft);
-            if (_pen != null) change(_pen);
             _session.StyleEdited = true; _changed();
         }
-        internal override void ApplyText(string name, Action<TextShape> change)
+        protected override void ApplyText(string name, Action<TextShape> change)
         {
             change(_session.Draft);
-            if (_pen != null) change(_pen);
             _session.StyleEdited = true; _changed();
         }
     }

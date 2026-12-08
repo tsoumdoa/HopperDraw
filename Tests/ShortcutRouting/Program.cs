@@ -96,6 +96,8 @@ internal static class Program
     [STAThread]
     private static int Main()
     {
+        CurrentStyle.Shared = new CurrentStyle(null); // Keep routing tests out of user settings.
+
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
         using (var form = new Form { KeyPreview = true, ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new Point(-32000, -32000) })
         using (var canvas = new Canvas { Size = new Size(200, 150) })

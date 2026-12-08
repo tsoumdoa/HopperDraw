@@ -12,6 +12,7 @@ internal static class Program
     internal static string Fingerprint(DrawShape shape) => ShapeSnapshot.Fingerprint(shape);
     [STAThread] private static int Main()
     {
+        CurrentStyle.Shared = new CurrentStyle(null); // Never read or overwrite the user's GH settings in tests.
         Test("400 styled shapes round trip through XML/binary GH archives",()=>
         {
             var random=new Random(34645);
@@ -44,7 +45,7 @@ internal static class Program
             var again=new GH_LooseChunk("Root"); opaque.Write(again);
             Check(ShapeSerializer.Capture(raw.FindChunk("Annotation")).Serialize_Xml()==ShapeSerializer.Capture(again.FindChunk("Annotation")).Serialize_Xml(),"corrupt subtree changed");
         });
-        NativeShapeTests.Run(); LegacyImportTests.Run(); EllipseTests.Run(); GuardrailTests.Run(); ComponentGateTests.Run(); ComponentOutputTests.Run();
+        CurrentStyleTests.Run(); NativeShapeTests.Run(); LegacyImportTests.Run(); EllipseTests.Run(); GuardrailTests.Run(); ComponentGateTests.Run(); ComponentOutputTests.Run();
         Console.WriteLine($"Serialization/model: {_passed} passed, {_failed} failed."); return _failed==0 ? 0 : 1;
     }
 }

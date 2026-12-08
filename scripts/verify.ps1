@@ -12,6 +12,11 @@ try {
     $manifest = (Select-String -Path yak/manifest.yml -Pattern '^version:\s*(\S+)').Matches.Groups[1].Value
     if ($version -ne $manifest) { throw "Version mismatch: csproj=$version, manifest=$manifest" }
     Write-Host "Version check passed: $version"
+    # Non-UTF-8 bytes in a BOM-less source file make Roslyn fall back to the system code page and mangle every literal.
+    $strict = New-Object System.Text.UTF8Encoding($false, $true)
+    foreach ($file in Get-ChildItem -Recurse -Include *.cs -File | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' }) {
+        try { [void]$strict.GetString([IO.File]::ReadAllBytes($file.FullName)) } catch { throw "Not valid UTF-8: $($file.FullName)" }
+    }
     $configuration = if ($Full) { 'Release' } else { 'Debug' }
     $frameworks = if ($Full) {
         ([string]($project.Project.PropertyGroup.TargetFrameworks | Where-Object { $_ } | Select-Object -First 1)).Split(';')

@@ -465,10 +465,17 @@ namespace hopperdraw
             bool sameWidth = StyleTarget.Uniform(shapes, x => x.ThicknessMultiplier, out float width);
             for (int i = 0; i < StyleTarget.Widths.Length; i++)
             {
-                float v = StyleTarget.Widths[i]; var cell = layout.Add(layout.Share(5), 24);
-                cell.Tip = v.ToString("0.#", CultureInfo.InvariantCulture) + "x"; cell.Checked = live && sameWidth && width == v; cell.Keep = true;
+                float v = StyleTarget.Widths[i]; var cell = layout.Add(layout.Share(4), 36);
+                string widthName = StyleTarget.WidthNames[i];
+                cell.Draw = (g, r) =>
+                {
+                    LineSample(g, new RectangleF(r.Left, r.Top, r.Width, 15 * s), Ink, SampleWidth(v) * s, DashStyle.Solid, s);
+                    using (var brush = new SolidBrush(Ink))
+                    using (var format = new StringFormat { Alignment = StringAlignment.Center })
+                        g.DrawString(widthName, UiFont(FontStyle.Regular, 10), brush, new RectangleF(r.Left, r.Top + 20 * s, r.Width, 14 * s), format);
+                };
+                cell.Tip = StyleTarget.WidthNames[i] + " \u00B7 " + (8 * v).ToString("0", CultureInfo.InvariantCulture) + " units"; cell.Checked = live && sameWidth && width == v; cell.Keep = true;
                 cell.Click = () => target.StrokeWidth(v);
-                cell.Draw = (g, r) => LineSample(g, r, Ink, SampleWidth(v) * s, DashStyle.Solid, s);
             }
             layout.Heading("Line type");
             bool sameDash = StyleTarget.Uniform(shapes, x => x.LineType, out DashStyle dash);
@@ -502,6 +509,9 @@ namespace hopperdraw
                         g.DrawString(label, UiFont(FontStyle.Regular, 10), brush, new RectangleF(r.Left,r.Top+23*s,r.Width,13*s), format);
                 };
             }
+            var reset = layout.Add(layout.Share(1), 24);
+            reset.Text = "Reset style"; reset.Tip = "Restore the style for new shapes; keep the selection unchanged";
+            reset.Click = target.ResetStyle;
         }
         private void BuildFill(FlyoutLayout layout, StyleTarget target)
         {

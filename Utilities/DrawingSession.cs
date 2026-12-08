@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using Grasshopper.GUI.Canvas;
@@ -12,7 +12,7 @@ namespace hopperdraw
         internal readonly GH_Canvas Canvas;
         internal readonly CanvasAnnotationController Controller;
         internal readonly AnnotationDraft Draft = new AnnotationDraft();
-        internal DrawingSession(GH_Canvas canvas, CanvasAnnotationController controller) { Canvas = canvas; Controller = controller; }
+        internal DrawingSession(GH_Canvas canvas, CanvasAnnotationController controller, CurrentStyle current = null) { Canvas = canvas; Controller = controller; CurrentStyle = current ?? CurrentStyle.Shared; }
         internal bool Eligible => Controller.GateEligible;
         internal readonly DrawingActivation Activation = new DrawingActivation();
         internal void CloseStrip() { Activation.Close(); ExitDrawing(); }
@@ -23,31 +23,29 @@ namespace hopperdraw
         internal bool Locked { get; private set; }
         internal int DrawMode { get; private set; } = -1;
         internal float CanvasScale => 1 / Math.Max(.01f, Canvas.Viewport.Zoom);
-        internal readonly DrawShape PenStyle = new FrameShape();
-        internal TextShape TextPen = new TextShape();
+        internal readonly CurrentStyle CurrentStyle;
+        internal TextShape TextPen { get { var text = new TextShape(); ApplyPen(text); return text; } }
+        // Cloud is a one-shape edge choice, never part of the remembered style.
+        internal double PendingCloud;
+        internal bool PendingCloudStroke;
         internal SmoothingLevel Smoothing = SmoothingLevel.Medium;
-        internal Color? PendingColorOverride => PenStyle.OverrideColor;
-        internal float CurrentThicknessMultiplier => PenStyle.ThicknessMultiplier;
-        internal DashStyle CurrentLineType => PenStyle.LineType;
         internal void Redraw() { Controller.FeedbackChanged(); Canvas.Invalidate(); }
-        internal void Pen(Color? color, float width, DashStyle dash) { PenStyle.OverrideColor = color; PenStyle.ThicknessMultiplier = width; PenStyle.LineType = dash; Redraw(); }
         internal void ApplyPen(DrawShape shape)
         {
-            if (shape is TextShape text) { TextPen.CopyStyleTo(text); TextPen.CopyTextStyleTo(text); }
-            else { PenStyle.CopyStyleTo(shape); if (!shape.SupportsFill) { shape.FillColor = null; shape.HatchBackground = null; } if (!shape.SupportsCloud) shape.CloudSize = 0; }
+            CurrentStyle.Apply(shape);
+            if (shape.SupportsCloud) { shape.CloudSize = PendingCloud; if (PendingCloudStroke) shape.StrokeVisible = true; }
         }
-        internal void PenFrom(DrawShape shape) { if (shape is TextShape t) { t.CopyStyleTo(TextPen); t.CopyTextStyleTo(TextPen); } else shape.CopyStyleTo(PenStyle); Redraw(); }
-        internal void ResetPen() { new FrameShape().CopyStyleTo(PenStyle); TextPen = new TextShape(); Smoothing = SmoothingLevel.Medium; Redraw(); }
-        internal void ExitDrawing() { Draft.Cancel(); DrawMode=-1; Controller.ResetCursor(); Redraw(); }
+        internal void ResetPen() { PendingCloud = 0; PendingCloudStroke = false; CurrentStyle.Reset(); }
+        internal void ExitDrawing() { PendingCloud = 0; PendingCloudStroke = false; Draft.Cancel(); DrawMode=-1; Controller.ResetCursor(); Redraw(); }
         internal void SetTool(int mode)
         {
             if(!DrawingTool.Valid(mode)) return;
             Activation.Remember(mode);
-            Controller.EndEditing(true); EndDraft(FinishDisposition.KeepTool); DrawMode=mode; Redraw();
+            Controller.EndEditing(true); EndDraft(FinishDisposition.KeepTool); PendingCloud = 0; PendingCloudStroke = false; DrawMode=mode; Redraw();
         }
         internal void ToolKey(int mode) { if(mode>=0 && DrawMode==mode) ToggleLock(); else SetTool(mode); }
         internal void ToggleLock() { Locked=!Locked; Redraw(); }
-        internal void Finished() { if(!Locked) ExitDrawing(); else Redraw(); }
+        internal void Finished() { PendingCloud = 0; PendingCloudStroke = false; if(!Locked) ExitDrawing(); else Redraw(); }
         internal void EditText(TextShape text) => Controller.BeginText(this, text, false);
         internal void EndDraft(FinishDisposition disposition)
         {
