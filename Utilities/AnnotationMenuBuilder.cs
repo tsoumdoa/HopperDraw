@@ -9,8 +9,8 @@ namespace hopperdraw
 {
     internal static class AnnotationMenuBuilder
     {
-        // The palette, its names and the session's recent colours are shared with the style bar.
-        internal static readonly List<Color> Recent = new List<Color>();
+        // The palette and persisted recent custom colours are shared with the style bar.
+        internal static IReadOnlyList<Color> Recent => CurrentStyle.Shared.Recent;
         internal static readonly string[] DashNames = { "Solid", "Dash", "Dot", "Dash-dot", "Dash-dot-dot" };
         // Six inks for strokes and text, and the six soft fills that go with them, in the order of the number
         // keys 1-6: two neutrals, then four hues. Everything else is a Custom colour.
@@ -81,18 +81,17 @@ namespace hopperdraw
         internal static void Styles(ToolStripItemCollection items, Color? color, bool uniform, float? width, DashStyle? dash,
             Action<Color?> setColor, Action<float> setWidth, Action<DashStyle> setDash)
         {
-            Action<Color?> choose = c =>
-            {
-                Remember(c);
-                setColor(c);
-            };
+            Action<Color?> choose = setColor;
             var colors = Sub(items, "Color");
             Palette(colors.DropDownItems, color, uniform, choose, false);
             Item(colors.DropDownItems, "Use default black", () => choose(null), true, uniform && color == null);
             var thickness = Sub(items, "Thickness");
-            foreach (float value in new[] { .5f, 1f, 2f, 3f, 5f }) Item(thickness.DropDownItems, value.ToString("0.#",
-                System.Globalization.CultureInfo.InvariantCulture) + "x", () => setWidth(value), true, width == value,
-                Preview(Color.Black, value, DashStyle.Solid));
+            for (int i = 0; i < StyleTarget.Widths.Length; i++)
+            {
+                float value = StyleTarget.Widths[i];
+                Item(thickness.DropDownItems, StyleTarget.WidthNames[i] + " (" + (8 * value).ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " units)",
+                    () => setWidth(value), true, width == value, Preview(Color.Black, value, DashStyle.Solid));
+            }
             var line = Sub(items, "Line type");
             for (int i = 0; i < 5; i++)
             {
@@ -100,12 +99,10 @@ namespace hopperdraw
                 Item(line.DropDownItems, DashNames[i], () => setDash(value), true, dash == value, Preview(Color.Black, 2, value));
             }
         }
-        internal static void Remember(Color? color)
+        internal static void Remember(Color? color, CurrentStyle current = null)
         {
-            if (!color.HasValue) return;
-            Recent.RemoveAll(recent => recent.ToArgb() == color.Value.ToArgb());
-            Recent.Insert(0, color.Value);
-            if (Recent.Count > 5) Recent.RemoveAt(5);
+            if (!color.HasValue || Colors.Concat(FillColors).Any(c => c.ToArgb() == color.Value.ToArgb())) return;
+            (current ?? CurrentStyle.Shared).Remember(color.Value);
         }
         private static void Cloud(ToolStripItemCollection items, StyleTarget target)
         {
@@ -138,19 +135,16 @@ namespace hopperdraw
                 using (var dialog = new ColorDialog { Color = color ?? Color.Black, FullOpen = true }) if (dialog.ShowDialog() == DialogResult.OK) choose(dialog.Color);
             });
         }
-        private static void Fill(ToolStripItemCollection items, DrawShape[] eligible, Action<string, Action<DrawShape>> apply, bool enabled, string hint)
+        private static void Fill(ToolStripItemCollection items, StyleTarget target, bool enabled, string hint)
         {
+            var eligible = target.FillShapes;
             var fill = Sub(items, "Fill"); fill.Enabled = enabled; fill.ToolTipText = hint;
             bool Same<T>(Func<DrawShape, T> get) => eligible.Length > 0 && eligible.Select(get).Distinct().Count() == 1;
             Color? color = eligible.FirstOrDefault()?.FillColor;
-            Palette(fill.DropDownItems, color, Same(l => l.FillColor?.ToArgb()), c =>
-            {
-                Remember(c);
-                apply("Change fill color", l => l.FillColor = c);
-            }, true, true);
+            Palette(fill.DropDownItems, color, Same(l => l.FillColor?.ToArgb()), target.FillColor, true, true);
             var opacity = Sub(fill.DropDownItems, "Opacity");
             foreach (double value in new[] { .1, .25, .5, .75, 1 }) Item(opacity.DropDownItems, (value * 100).ToString("0") + "%",
-                () => apply("Change fill opacity", l => l.FillOpacity = value), true, Same(l => l.FillOpacity) && eligible[0].FillOpacity == value);
+                () => target.FillOpacity(value), true, Same(l => l.FillOpacity) && eligible[0].FillOpacity == value);
             var hatch = Sub(fill.DropDownItems, "Hatch");
             foreach (HatchPattern value in Enum.GetValues(typeof(HatchPattern)))
             {
@@ -172,54 +166,43 @@ namespace hopperdraw
                     }
                     return b;
                 });
-                Item(hatch.DropDownItems, value.ToString(), () => apply("Change hatch", l => l.Hatch = value), true, Same(l => l.Hatch) && eligible[0].Hatch == value, bitmap);
+                Item(hatch.DropDownItems, value.ToString(), () => target.Hatch(value), true, Same(l => l.Hatch) && eligible[0].Hatch == value, bitmap);
             }
             var scale = Sub(fill.DropDownItems, "Hatch scale");
             foreach (double value in new[] { .5, 1, 2, 4 }) Item(scale.DropDownItems, value.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "x",
-                () => apply("Change hatch scale", l => l.HatchScale = value), true, Same(l => l.HatchScale) && eligible[0].HatchScale == value);
+                () => target.HatchScale(value), true, Same(l => l.HatchScale) && eligible[0].HatchScale == value);
             var background = Sub(fill.DropDownItems, "Hatch background");
-            Item(background.DropDownItems, "Light grey", () => apply("Change hatch background", l => l.HatchBackground = Color.LightGray),
+            Item(background.DropDownItems, "Light grey", () => target.HatchBackground(Color.LightGray),
                 true, Same(l => l.HatchBackground?.ToArgb()) && eligible[0].HatchBackground?.ToArgb() == Color.LightGray.ToArgb(),
                 Preview(Color.LightGray, 1, DashStyle.Solid, true));
             Palette(background.DropDownItems, eligible.FirstOrDefault()?.HatchBackground, Same(l => l.HatchBackground?.ToArgb()),
-                c => apply("Change hatch background", l => l.HatchBackground = c), true, true);
+                target.HatchBackground, true, true);
         }
-        private static void TextMenu(ToolStripItemCollection items, TextShape[] texts, Action<string, Action<TextShape>> apply, Action edit = null)
+        private static void TextMenu(ToolStripItemCollection items, StyleTarget target, Action edit = null)
         {
+            var texts = target.Texts;
             var menu = Sub(items, "Text"); menu.Enabled = texts.Length > 0;
             bool Same<T>(Func<TextShape, T> get) => texts.Length > 0 && texts.Select(get).Distinct().Count() == 1;
             var style = Sub(menu.DropDownItems, "Style");
             foreach (TextStylePreset value in Enum.GetValues(typeof(TextStylePreset)))
-                Item(style.DropDownItems, value.ToString(), () => apply("Change text style", t =>
-                {
-                    t.SetPreset(value);
-                    if (t.BoxWidth.HasValue) t.BoxWidth = t.ClampBoxWidth(t.BoxWidth.Value);
-                }), true, Same(t => t.StylePreset) && texts[0].StylePreset == value);
+                Item(style.DropDownItems, value.ToString(), () => target.Preset(value), true, Same(t => t.StylePreset) && texts[0].StylePreset == value);
             var size = Sub(menu.DropDownItems, "Size");
             foreach (double value in new[] { .5, .75, 1, 1.5, 2, 3, 4 })
-                Item(size.DropDownItems, value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "x", () => apply("Change text size", t =>
-                {
-                    t.SizeMultiplier = value;
-                    if (t.BoxWidth.HasValue) t.BoxWidth = t.ClampBoxWidth(t.BoxWidth.Value);
-                }), true, Same(t => t.SizeMultiplier) && texts[0].SizeMultiplier == value);
+                Item(size.DropDownItems, value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "x", () => target.Size(value), true, Same(t => t.SizeMultiplier) && texts[0].SizeMultiplier == value);
             bool bold = Same(t => t.Bold) && texts[0].Bold, italic = Same(t => t.Italic) && texts[0].Italic;
-            Item(menu.DropDownItems, "Bold", () => apply("Change text bold", t => t.Bold = !bold), true, bold);
-            Item(menu.DropDownItems, "Italic", () => apply("Change text italic", t => t.Italic = !italic), true, italic);
+            Item(menu.DropDownItems, "Bold", target.ToggleBold, true, bold);
+            Item(menu.DropDownItems, "Italic", target.ToggleItalic, true, italic);
             var color = Sub(menu.DropDownItems, "Color");
-            Action<Color?> choose = c =>
-            {
-                Remember(c);
-                apply("Change text color", t => t.TextColorOverride = c);
-            };
+            Action<Color?> choose = target.TextColor;
             Palette(color.DropDownItems, texts.FirstOrDefault()?.TextColorOverride, Same(t => t.TextColorOverride?.ToArgb()), choose, false);
             Item(color.DropDownItems, "Use default black", () => choose(null), true, Same(t => t.TextColorOverride?.ToArgb()) && !texts[0].TextColorOverride.HasValue);
             if (edit != null) Item(menu.DropDownItems, "Edit text…", edit, texts.Length == 1);
         }
         internal static void Selection(ToolStripItemCollection items, NativeShapeObject[] selected, DrawingSession session)
         {
-            var target = new SelectionTarget(selected); var leaves = target.Shapes;
+            var target = new SelectionTarget(selected, session.CurrentStyle); var leaves = target.Shapes;
             var texts = target.Texts;
-            if (texts.Length > 0) TextMenu(items, texts, target.ApplyText);
+            if (texts.Length > 0) TextMenu(items, target);
             var stroke = Sub(items, "Stroke");
             bool sameColor = StyleTarget.Uniform(leaves, l => l.OverrideColor, out Color? color);
             bool sameWidth = StyleTarget.Uniform(leaves, l => l.ThicknessMultiplier, out float width);
@@ -228,12 +211,12 @@ namespace hopperdraw
                 target.StrokeColor, target.StrokeWidth, target.StrokeDash);
             Cloud(stroke.DropDownItems, target);
             Item(stroke.DropDownItems, "None", target.StrokeNone);
-            Fill(items, target.FillShapes, (name, change) => target.Apply(name, change, true), target.FillShapes.Length > 0, "Close the shape to fill it.");
-            Item(items, "Use selection style for drawing", () => session.PenFrom(leaves[0]), leaves.Length > 0 && leaves.All(l => l.SameStyle(leaves[0])) &&
-                (texts.Length == 0 || texts.Length == leaves.Length && texts.All(t => t.SameTextStyle(texts[0]))));
+            Fill(items, target, target.FillShapes.Length > 0, "Close the shape to fill it.");
+            Item(items, "Reset style", target.ResetStyle);
             Item(items, "Behind wires", () => AnnotationCommands.Layer(selected, false), leaves.Length > 0, selected.All(o => !o.OnTop));
             Item(items, "On top", () => AnnotationCommands.Layer(selected, true), leaves.Length > 0, selected.All(o => o.OnTop));
             AnnotationMenuKeys.Apply(items);
         }
+
     }
 }

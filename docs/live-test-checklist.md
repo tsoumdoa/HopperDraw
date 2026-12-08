@@ -71,3 +71,14 @@ The fix selects newly added objects, and retains geometry-aware point/window/
 crossing picking. Headless tests check point/window/crossing pick regions for
 horizontal and smoothed open strokes. Real GH group/clipboard checks run when
 the Rhino runtime is available; standalone tests skip those checks explicitly.
+
+## PR 2: current style
+
+- Starting from Reset style, new geometric strokes use M = 4 canvas units; S/M/L/XL are 2/4/8/16 in the bar and context-menu Thickness list. Open an older GH/GHX and confirm existing widths and styles are unchanged.
+- Draw a rectangle, restyle it with the bar, then draw again. Repeat with a number key and context menu; each chosen attribute carries forward and unrelated attributes stay at their current values. Merely selecting an older shape changes no drawing style.
+- Repeat on mixed selections, open lines, hidden strokes and text boxes. Fill reaches eligible shapes only; changing widths does not copy other selected properties or reveal the remembered text border. Each selection edit creates exactly one document undo record; undo/redo affects that selection and leaves current style intact.
+- Change geometric ink, then place text; change text glyph ink (including while editing an existing text), then draw geometry. Ink is shared; text size/preset/bold/italic and box border/fill stay specific to text. Border colour stays independent of glyph ink. Placement position and wrap width are never remembered.
+- Add a cloud to a selected shape, change another attribute, then draw a rectangle: it starts straight. Choose cloud on an armed pen and draw once; the next rectangle is straight even when the tool is locked.
+- Switch GH documents and open a second canvas. Current style and recent custom colours are shared immediately; tool, lock and pending cloud remain local to each canvas. Closing a canvas must leave the other one working.
+- Choose at least six custom colours, reuse one, restart Rhino and reopen GH. Current style and the five most recent unique custom colours survive, in most-recent-first order. Palette choices should not evict custom colours.
+- Use Reset style in the stroke flyout and the selection context menu. New shapes use default ink, M width, and default text formatting/box styling; the selected objects stay unchanged, no document undo record is added, recent colours remain, and restarting Rhino keeps the reset defaults.

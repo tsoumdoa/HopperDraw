@@ -241,9 +241,7 @@ namespace hopperdraw
         }
         private StyleTarget TextTarget()
         {
-            var drawing = DrawingOwner;
-            bool pen = _text.IsNew && ReferenceEquals(drawing, _text.Owner) && drawing.DrawMode == 5;
-            return new TextEditTarget(_text, pen ? drawing.TextPen : null, TextStyleChanged);
+            return new TextEditTarget(_text, _text.Owner.CurrentStyle, TextStyleChanged);
         }
         private bool FormatKey(Keys data)
         {
@@ -274,7 +272,7 @@ namespace hopperdraw
             StyleTarget target = null;
             if (_text != null) target = TextTarget();
             else if (drawing != null) target = new PenTarget(drawing);
-            else if (Selected.Any()) target = new SelectionTarget(Selected);
+            else if (Selected.Any()) target = new SelectionTarget(Selected, Session.CurrentStyle);
             if (target == null || target.Shapes.Length == 0) return null;
             return new StyleBarState
             {
@@ -578,10 +576,13 @@ namespace hopperdraw
             canvas.Disposed+=Disposed; canvas.MouseMove+=Hover; canvas.Resize+=CanvasResized;
             canvas.DpiChangedAfterParent+=DpiChanged; canvas.CanvasPostPaintOverlay+=PaintHud;
             NativeShapeObject.SelectionChanged+=SelectionChanged;
+            Session.CurrentStyle.Changed+=CurrentStyleChanged;
             ObserveTextDocument(); ObserveGate();
             }
             catch { Dispose(); throw; }
         }
+
+        private void CurrentStyleChanged() { QueueBar(); _canvas.Invalidate(); }
 
         private bool CanActivate() => Session.Eligible && _text==null && _canvas.ActiveInteraction==null && _canvas.ActiveWidget==null && _canvas.ActiveObject==null && !_canvas.RecordPreviewBoundary;
         internal void EndEditing(bool commit) => EndText(commit);
@@ -609,6 +610,7 @@ namespace hopperdraw
             _canvas.Disposed-=Disposed; _canvas.MouseMove-=Hover; _canvas.Resize-=CanvasResized;
             _canvas.DpiChangedAfterParent-=DpiChanged; _canvas.CanvasPostPaintOverlay-=PaintHud;
             NativeShapeObject.SelectionChanged-=SelectionChanged;
+            Session.CurrentStyle.Changed-=CurrentStyleChanged;
             _tools?.Dispose(); _bar?.Dispose(); ResetCursor(); _cursors.Dispose(); _hints?.Dispose(); ObserveRhinoEscape(false);
         }
         private void Lost() => Lost(true);
