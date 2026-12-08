@@ -45,7 +45,7 @@ internal static class Program
             var again=new GH_LooseChunk("Root"); opaque.Write(again);
             Check(ShapeSerializer.Capture(raw.FindChunk("Annotation")).Serialize_Xml()==ShapeSerializer.Capture(again.FindChunk("Annotation")).Serialize_Xml(),"corrupt subtree changed");
         });
-        CloudToolTests.Run(); DockTests.Run(); CurrentStyleTests.Run(); NativeShapeTests.Run(); LegacyImportTests.Run(); EllipseTests.Run(); GuardrailTests.Run(); ComponentGateTests.Run(); ComponentOutputTests.Run(); PaletteTests.Run(); TextHandleTests.Run();
+        CloudToolTests.Run(); DockTests.Run(); CurrentStyleTests.Run(); NativeShapeTests.Run(); LegacyImportTests.Run(); EllipseTests.Run(); GuardrailTests.Run(); ComponentGateTests.Run(); ComponentOutputTests.Run(); PaletteTests.Run(); TextHandleTests.Run(); EntryMenuTests.Run();
         Console.WriteLine($"Serialization/model: {_passed} passed, {_failed} failed."); return _failed==0 ? 0 : 1;
     }
 }

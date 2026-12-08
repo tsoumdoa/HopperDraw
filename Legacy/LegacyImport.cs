@@ -91,7 +91,8 @@ namespace hopperdraw
             LegacyId = legacyId;
             if (!hasEnabler)
             {
-                Enabler = new HopperDrawComponent(); Enabler.CreateAttributes(); Enabler.Attributes.Pivot = pivot;
+                Enabler = new HopperDrawComponent(); Enabler.SuppressAutomaticEntry();
+                Enabler.CreateAttributes(); Enabler.Attributes.Pivot = pivot;
             }
             // Successful conversion retains known leaf styles, but drops unknown envelope,
             // list and ChildrenExtensions fields; failed imports preserve the whole archive.

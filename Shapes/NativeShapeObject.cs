@@ -62,7 +62,6 @@ namespace hopperdraw
             var selected=controller.Selected;
             if(!selected.Contains(this)) selected=new[]{this};
             AnnotationMenuBuilder.Selection(menu.Items,selected,controller.Session);
-            if(Shape is TextShape) menu.Items.Add(new ToolStripMenuItem("Edit text…",null,(s,e)=>CanvasAnnotationController.EditNative(canvas,this)) { Name="Edit text…" });
             AnnotationMenuKeys.Apply(menu.Items);
             return true;
         }

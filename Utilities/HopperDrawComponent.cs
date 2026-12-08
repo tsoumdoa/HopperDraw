@@ -2,7 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.Windows.Forms;
+using Grasshopper;
+using Grasshopper.GUI;
+using Grasshopper.GUI.Canvas;
 using Grasshopper.Kernel;
+using Grasshopper.Kernel.Attributes;
 
 namespace hopperdraw
 {
@@ -14,15 +19,28 @@ namespace hopperdraw
         internal GH_Document ObservedDocument => _observation.Document;
         private GH_Document _document => ObservedDocument;
         private AnnotationRefreshQueue _refresh;
+        private readonly ComponentPlacement _placement = new ComponentPlacement();
         private readonly HashSet<NativeShapeObject> _annotations = new HashSet<NativeShapeObject>();
 
         public HopperDrawComponent() : base("Hopper Draw", "Hopper Draw",
-            "Place this component to enable drawing. Press D D on the canvas to draw. Accept follows the lock; Esc steps back, keeping valid lines and committing text.", "Params", "Util")
+            "Place this component to open drawing tools. Double-click it, choose Open drawing tools (D D), or press D D on the canvas to reopen. Requires an enabled, unlocked component on Windows. Accept follows the lock; Esc steps back, keeping valid lines and committing text.", "Params", "Util")
         {
             Message = "D D to draw"; IconDisplayMode = GH_IconDisplayMode.name;
             _observation = new AnnotationDocumentBinding<GH_Document>(StartObservingAnnotations, StopObservingAnnotations);
         }
         public override Guid ComponentGuid => TypeId;
+        public override void CreateAttributes() { m_attributes = new HopperDrawComponentAttributes(this); }
+        internal bool CanOpenDrawingTools => !Locked && DrawingGate.CanEdit(OnPingDocument());
+        internal void SuppressAutomaticEntry() => _placement.Invalidate();
+        internal bool OpenDrawingTools(GH_Canvas canvas) => CanvasAnnotationController.OpenFromComponent(canvas, this);
+        protected override void AppendAdditionalComponentMenuItems(ToolStripDropDown menu)
+        {
+            base.AppendAdditionalComponentMenuItems(menu);
+            Menu_AppendSeparator(menu);
+            var item = Menu_AppendItem(menu, "Open drawing tools (D D)", (s, e) => OpenDrawingTools(Instances.ActiveCanvas), CanOpenDrawingTools);
+            item.Name = "Open drawing tools (D D)";
+            AnnotationMenuKeys.Track(menu);
+        }
         protected override void RegisterInputParams(GH_InputParamManager p) { }
         protected override void RegisterOutputParams(GH_OutputParamManager p)
         {
@@ -38,15 +56,30 @@ namespace hopperdraw
             // GH file read adds objects without ObjectsAdded. Start observing even
             // before any canvas exists; Context.Open refreshes the completed read.
             DrawingGate.Observe(document)?.Refresh();
+            bool fresh = _placement.TakeFresh();
+            var canvas = Instances.IsDocumentEditor ? Instances.ActiveCanvas : null;
+            // Defer until GH has finished its placement interaction. Never queue for
+            // background reads, merged documents, or the compatibility importer.
+            if (fresh && canvas != null && !canvas.IsDisposed && canvas.IsHandleCreated &&
+                ReferenceEquals(canvas.Document, document) && document.Context == GH_DocumentContext.Loaded)
+            {
+                int version = _placement.Version;
+                canvas.BeginInvoke(new Action(() =>
+                {
+                    if (_placement.Version == version && ReferenceEquals(canvas.Document, document)) OpenDrawingTools(canvas);
+                }));
+            }
         }
         public override void MovedBetweenDocuments(GH_Document oldDocument, GH_Document newDocument)
         {
+            _placement.Invalidate();
             base.MovedBetweenDocuments(oldDocument, newDocument);
             ObserveAnnotations(newDocument);
             DrawingGate.Observe(newDocument)?.Refresh();
         }
         public override bool Read(GH_IO.Serialization.GH_IReader reader)
         {
+            _placement.Invalidate();
             // 0.4.1 wrote no parameter chunks. Let GH read the original zero-parameter
             // contract, then restore the new outputs, avoiding its missing-chunk errors.
             bool legacy = !reader.ChunkExists("param_output", 0) &&
@@ -72,6 +105,7 @@ namespace hopperdraw
         }
         public override void RemovedFromDocument(GH_Document document)
         {
+            _placement.Invalidate();
             _observation.Unbind(document);
             base.RemovedFromDocument(document);
         }
@@ -79,6 +113,7 @@ namespace hopperdraw
         public override void DocumentContextChanged(GH_Document document, GH_DocumentContext context)
         {
             base.DocumentContextChanged(document, context);
+            if (context != GH_DocumentContext.Loaded) _placement.Invalidate();
             if (context == GH_DocumentContext.Close) _observation.Unbind(document);
             else if (context == GH_DocumentContext.Open || context == GH_DocumentContext.Loaded)
             {
@@ -199,6 +234,18 @@ namespace hopperdraw
                 using (var stream = assembly.GetManifestResourceStream(resource))
                 using (var image = new Bitmap(stream)) return new Bitmap(image, 24, 24);
             }
+        }
+    }
+
+    internal sealed class HopperDrawComponentAttributes : GH_ComponentAttributes
+    {
+        internal HopperDrawComponentAttributes(HopperDrawComponent owner) : base(owner) { }
+        public override GH_ObjectResponse RespondToMouseDoubleClick(GH_Canvas sender, GH_CanvasMouseEvent e)
+        {
+            if (e.Button != MouseButtons.Left) return GH_ObjectResponse.Ignore;
+            ((HopperDrawComponent)Owner).OpenDrawingTools(sender);
+            // Also consume when gated off: never invoke GH's default editor action.
+            return GH_ObjectResponse.Handled;
         }
     }
 }

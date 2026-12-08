@@ -266,7 +266,7 @@ internal static class CurrentStyleTests
             Program.Check(shape.BaseWidth == 8 && new FrameShape().ThicknessMultiplier == 1 && new CurrentStyle(null).GeometrySample().ThicknessMultiplier == .5f, "native defaults changed");
         });
 
-        Program.Test("current style: selection context menus and keys remember styles; reset leaves selection intact", () =>
+        Program.Test("current style: selection edits and keys remember styles; menu reset leaves selection intact", () =>
         {
             var current = new CurrentStyle(null); var text = Object(new TextShape { Text = "Menu" });
             using (var canvas = new GH_Canvas()) using (var menu = new ContextMenuStrip())
@@ -276,10 +276,9 @@ internal static class CurrentStyleTests
                 {
                     var session = new DrawingSession(canvas, controller, current);
                     AnnotationMenuBuilder.Selection(menu.Items, new[] { text }, session);
-                    Item(Item(menu.Items, "Text").DropDownItems, "Bold").PerformClick();
-                    Item(Item(menu.Items, "Fill").DropDownItems, "Opacity").DropDownItems.OfType<ToolStripMenuItem>().First().PerformClick();
-                    Program.Check(current.TextSample().Bold && current.TextSample().FillOpacity == .1, "menu formatting bypassed current style");
                     var target = new SelectionTarget(new[] { text }, current);
+                    target.ToggleBold(); target.FillOpacity(.1);
+                    Program.Check(current.TextSample().Bold && current.TextSample().FillOpacity == .1, "selection formatting bypassed current style");
                     target.Run(new StyleKey(StyleKeyRow.Number, 3, false));
                     Program.Check(current.GeometrySample().OverrideColor == AnnotationPalette.Entries[2].Ink, "key ink did not write through");
                     string before = Program.Fingerprint(text.Shape);

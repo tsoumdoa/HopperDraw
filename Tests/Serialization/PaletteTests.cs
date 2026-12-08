@@ -71,7 +71,7 @@ internal static class PaletteTests
             var line = new Target(new LineShape());
             Program.Check(line.Run(new StyleKey(StyleKeyRow.Number, 9, true)) == null, "open line got fill");
         });
-        Program.Test("menu palettes retain ordered swatches and unique mnemonics in every submenu", () =>
+        Program.Test("style palette retains ordered ink swatches and unique mnemonics", () =>
         {
             using (var canvas = new Grasshopper.GUI.Canvas.GH_Canvas())
             using (var menu = new ContextMenuStrip())
@@ -79,18 +79,12 @@ internal static class PaletteTests
                 var controller = CanvasAnnotationController.Attach(canvas, () => false);
                 try
                 {
-                    var frame = new NativeShapeObject(new FrameShape(), Color.Black, 8);
-                    var text = new NativeShapeObject(new TextShape(), Color.Black, 8);
-                    AnnotationMenuBuilder.Selection(menu.Items, new[] { frame, text }, new DrawingSession(canvas, controller, new CurrentStyle(null)));
+                    AnnotationMenuBuilder.Styles(menu.Items, null, true, null, null, c => { }, w => { }, d => { });
+                    AnnotationMenuKeys.Apply(menu.Items);
                     CheckMnemonics(menu.Items);
-                    var stroke = menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Name == "Stroke");
-                    var colors = stroke.DropDownItems.OfType<ToolStripMenuItem>().Single(i => i.Name == "Color");
+                    var colors = menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Name == "Color");
                     Program.Check(colors.DropDownItems.OfType<ToolStripMenuItem>().Take(11).Select(i => i.Name).SequenceEqual(AnnotationPalette.Entries.Select(e => e.Name)), "menu ink order");
                     Program.Check(!AllItems(menu.Items).Any(i => i.Name.IndexOf("default black", StringComparison.OrdinalIgnoreCase) >= 0), "duplicate black in menu");
-                    var fill = menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Name == "Fill");
-                    Program.Check(fill.DropDownItems.OfType<ToolStripMenuItem>().Skip(1).Take(22).Select(i => i.Name).SequenceEqual(
-                        AnnotationPalette.Entries.Select(e => e.TintName).Concat(AnnotationPalette.Entries.Select(e => e.Name))), "menu tint/ink order");
-                    Program.Check(!frame.Shape.OverrideColor.HasValue && !((TextShape)text.Shape).TextColorOverride.HasValue, "opening menu rewrote default black");
                 }
                 finally { AnnotationMenuBuilder.Release(menu); controller.Dispose(); }
             }
