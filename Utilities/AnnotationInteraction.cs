@@ -24,6 +24,7 @@ namespace hopperdraw
         private bool Context => _press.Button==MouseButtons.Right;
         private DrawShape _pendingShape;
         internal bool IsDrawing => _object == null;
+        internal bool Done => _done;
         internal bool HasDraft => _pendingShape != null || _session.Draft.Active;
         internal AnnotationInteraction(CanvasAnnotationController controller,GH_Canvas canvas,GH_CanvasMouseEvent e,NativeShapeObject obj=null,int handle=-1) : base(canvas,e,false)
         {

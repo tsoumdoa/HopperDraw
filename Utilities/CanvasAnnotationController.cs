@@ -427,7 +427,7 @@ namespace hopperdraw
         }
         // One physical Escape can arrive through both the HWND/editor route and Rhino's EscapeKeyPressed.
         private int _lastEscapeTick = Environment.TickCount - 10000;
-        private bool _rhinoEscapeAwaitingHwnd;
+        private bool _rhinoEscapeAwaitingHwnd, _rhinoExpectsHwnd;
         private bool FreshEscape(bool hwnd = false)
         {
             int now = Environment.TickCount;
@@ -436,12 +436,17 @@ namespace hopperdraw
             // always fresh, however quickly they arrive; this is not a keyboard debounce.
             if (hwnd && _rhinoEscapeAwaitingHwnd && nearby) { _rhinoEscapeAwaitingHwnd = false; return false; }
             if (!hwnd && nearby) return false;
-            _rhinoEscapeAwaitingHwnd = !hwnd;
+            _rhinoEscapeAwaitingHwnd = !hwnd && _rhinoExpectsHwnd;
             _lastEscapeTick = now; return true;
         }
         private bool ResolveEscape(bool hwnd)
         {
             if (!FreshEscape(hwnd)) return true;
+            // Slow work (adding a shape, repainting) must not let this press's other copy look fresh.
+            try { return ResolveFreshEscape(); } finally { _lastEscapeTick = Environment.TickCount; }
+        }
+        private bool ResolveFreshEscape()
+        {
             if (_bar.CloseFlyout()) return true;
             if (_text != null) { EndText(true, true); return true; }
             if (_canvas.ActiveInteraction is AnnotationInteraction active)
@@ -467,7 +472,8 @@ namespace hopperdraw
         {
             if (_canvas.ActiveInteraction is AnnotationInteraction active)
             {
-                var shape = active.TakeDraft(); _canvas.ActiveInteraction = null; return shape;
+                bool finished = active.Done; // inside its own mouse-up: GH releases it on Release
+                var shape = active.TakeDraft(); if (!finished) _canvas.ActiveInteraction = null; return shape;
             }
             return Session.Draft.End(Session.DrawMode);
         }
@@ -515,6 +521,8 @@ namespace hopperdraw
                 try
                 {
                     if (_canvas.IsDisposed || CanvasDrawingShortcut.MenuActive) return;
+                    // An HWND copy of this press only exists when the canvas or its editor had the keyboard.
+                    _rhinoExpectsHwnd = _canvas.Focused || (_editor != null && _editor.ContainsFocus);
                     if (_bar.FlyoutOpen) { ResolveEscape(false); return; }
                     if (_text != null)
                     {
@@ -628,6 +636,9 @@ namespace hopperdraw
         }
         private void RouteMessage(int message, MouseEventArgs e, bool after)
         {
+            // WM_CONTEXTMENU is sent while WM_RBUTTONUP is processed, so the flag armed on the
+            // press must survive until then and is dropped afterwards; it can never go stale.
+            if(after && message==0x205) { _suppressContextMenu=false; return; }
             if(after || e==null) return;
             bool finishingDoubleClick=message==0x203 && _finishedLeftClick;
             if(message==0x201 || message==0x203 || message==0x204 || message==0x20a) _finishedLeftClick=false;
@@ -654,6 +665,7 @@ namespace hopperdraw
             if(message==0x204) { handle=-1; handleObject=null; }
             if(!rightDraft && handle<0 && message!=0x203 && CanvasObjectAt(p) && drawing?.Draft.MultiPoint!=true) return;
             var interaction=new AnnotationInteraction(this,_canvas,mouse,handleObject,handle);
+            if(rightDraft) _suppressContextMenu=true; // this right press belongs to the draft, not to GH's menu
             _canvas.ActiveInteraction=interaction; interaction.RespondToMouseDown(_canvas,mouse);
         }
         private bool CanvasObjectAt(PointF p)

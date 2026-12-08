@@ -404,6 +404,18 @@ internal static class Program
                             Check(drawing.ContextRequests==2,"later native menu was swallowed");
                         });
                     });
+                    Run("a suppressed right release swallows its own menu request and leaves no stale flag", () =>
+                    {
+                        WithController(form, (drawing, controller) =>
+                        {
+                            int before=drawing.ContextRequests;
+                            controller.SuppressContextMenu(); // armed by the right press that captured a draft
+                            // Real order: WM_CONTEXTMENU is generated while WM_RBUTTONUP is processed.
+                            SendMessage(drawing.Handle,0x205,IntPtr.Zero,new IntPtr((20<<16)|20));
+                            SendMessage(drawing.Handle,0x7b,drawing.Handle,new IntPtr(-1)); // e.g. Shift+F10 afterwards
+                            Check(drawing.ContextRequests==before+1,"stale suppression swallowed a later keyboard menu request (requests: "+(drawing.ContextRequests-before)+")");
+                        });
+                    });
                     Run("text Escape commits once after flyout dismissal and retains the buffer",()=>
                     {
                         using(var editor=new TextEditorControl { Text="Keep my edit",Size=new Size(200,80) })
