@@ -38,9 +38,9 @@ namespace hopperdraw
             {"Color","&Color"},{"Thickness","&Thickness"},{"Line type","&Line type"},{"None","&None"},
             {"Revision cloud","&Revision cloud"},{"Off","&Off"},{"Small","&Small"},{"Large","&Large"},
             {"Opacity","Op&acity"},{"Hatch","&Hatch"},{"Hatch scale","Hatch &scale"},{"Hatch background","Hatch bac&kground"},
-            {"Ink","&Ink"},{"Grey","Gre&y"},{"Red","&Red"},{"Amber","&Amber"},{"Green","&Green"},{"Blue","&Blue"},
-            {"White","&White"},{"Soft grey","Soft gre&y"},{"Soft red","Soft &red"},{"Soft amber","Soft &amber"},{"Soft green","Soft &green"},{"Soft blue","Soft &blue"},
-            {"Recent colors","R&ecent colors"},{"Custom…","&Custom…"},{"Use default black","Use default &black"},{"Behind wires","&Behind wires"},{"On top","On &top"},
+            {"Black","&Black"},{"Red","&Red"},{"Magenta","&Magenta"},{"Blue","B&lue"},{"Green","&Green"},{"Orange","&Orange"},
+            {"Yellow","&Yellow"},{"Cyan","Cy&an"},{"Purple","&Purple"},{"Grey","Gr&ey"},{"White","&White"},
+            {"Recent colors","Recen&t colors"},{"Custom…","&Custom…"},{"Behind wires","&Behind wires"},{"On top","On &top"},
             {"Solid","&Solid"},{"Dash","&Dash"},{"Dot","D&ot"},{"Dash-dot","Dash-dot (&A)"},{"Dash-dot-dot","Dash-dot-dot (&T)"},
             {"Diagonal","&Diagonal"},{"CrossHatch","&CrossHatch"},{"Concrete","C&oncrete"},{"Earth","&Earth"},
             {"Insulation","&Insulation"},{"Brick","&Brick"},{"Grid","&Grid"},{"Dots","Do&ts"},{"Horizontal","&Horizontal"},{"Vertical","&Vertical"},
@@ -52,7 +52,8 @@ namespace hopperdraw
         };
         internal static string Label(string name, ISet<char> used)
         {
-            string preferred=Labels.TryGetValue(name,out var label) ? label : "&"+name;
+            var tint = AnnotationPalette.Entries.FirstOrDefault(e => e.TintName == name);
+            string preferred=Labels.TryGetValue(tint?.Name ?? name,out var label) ? label + (tint != null ? " tint" : "") : "&"+name;
             if (used.Add(Mnemonic(preferred))) return preferred;
             for(int i=0;i<name.Length;i++) if(char.IsLetterOrDigit(name[i]) && used.Add(char.ToUpperInvariant(name[i])))
                 return name.Insert(i,"&");
@@ -87,8 +88,7 @@ namespace hopperdraw
                 if(item.HasDropDownItems) { Configure(item.DropDown); Apply(item.DropDownItems); }
             if(items.Count>0 && items[0].Owner is ContextMenuStrip context) Configure(context);
         }
-        private static bool IsColor(string name) => AnnotationPalette.Contains(name);
-        private static readonly HashSet<string> AnnotationPalette = new HashSet<string>
-            {"Ink","Grey","Red","Amber","Green","Blue","White","Soft grey","Soft red","Soft amber","Soft green","Soft blue","Recent colors","Custom…","Light grey"};
+        private static bool IsColor(string name) => name == "Recent colors" || name == "Custom…" || name == "Light grey" ||
+            AnnotationPalette.Entries.Any(e => e.Name == name || e.TintName == name);
     }
 }

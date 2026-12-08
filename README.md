@@ -1,4 +1,4 @@
-<picture>
+﻿<picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
   <img src="docs/images/logo.svg" alt="HopperDraw logo: a hand-drawn box with a red arrow" width="72">
 </picture>
@@ -59,7 +59,8 @@ vertices/endpoints or text-width handles, even while the strip is closed.
 Double-click a text outline or choose **Edit text** from its context menu.
 The bottom style bar and annotation context menus edit selected annotations;
 selected GH groups are not expanded into style targets. While a tool is active,
-the style bar edits its session pen. **Use selection style for drawing** copies an agreed selection style. Number keys 1-6 / 0 set stroke or text color; Shift
+the style bar edits its session pen. **Use selection style for drawing** copies an agreed selection style. Number keys 1-9 / 0 set stroke or text color; Shift
+
 sets fill. With an enabled component, these keys also restyle selected annotations
 while the strip is closed. Pens are session-only; defaults are black and 8 units.
 Styles include architectural hatches, revision clouds and text borders/fills.
