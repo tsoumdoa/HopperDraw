@@ -516,13 +516,17 @@ namespace hopperdraw
         private void RhinoEscape(object sender, EventArgs e)
         {
             if (_canvas.IsDisposed || !_canvas.IsHandleCreated) return;
+            // Sample focus at delivery, not in the deferred callback: an HWND copy of this press only
+            // exists when the canvas or its editor had the keyboard. Off the UI thread, assume it may.
+            bool expectsHwnd = true;
+            try { if (!_canvas.InvokeRequired) expectsHwnd = _canvas.Focused || (_editor != null && _editor.ContainsFocus); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine("HopperDraw Escape focus sample skipped: " + ex.Message); }
             _canvas.BeginInvoke(new Action(() =>
             {
                 try
                 {
                     if (_canvas.IsDisposed || CanvasDrawingShortcut.MenuActive) return;
-                    // An HWND copy of this press only exists when the canvas or its editor had the keyboard.
-                    _rhinoExpectsHwnd = _canvas.Focused || (_editor != null && _editor.ContainsFocus);
+                    _rhinoExpectsHwnd = expectsHwnd;
                     if (_bar.FlyoutOpen) { ResolveEscape(false); return; }
                     if (_text != null)
                     {
@@ -611,6 +615,9 @@ namespace hopperdraw
         private void Lost(bool restore)
         {
             Session.Activation.ResetGesture();
+            // Capture loss comes after a normal release's WM_CONTEXTMENU, so this only ends an
+            // interrupted right gesture's suppression; it must not swallow a later keyboard menu.
+            _suppressContextMenu=false;
             if(_canvas.ActiveInteraction is AnnotationInteraction interaction) { interaction.Cancel(restore); _canvas.ActiveInteraction=null; }
             // Normal mouse-up releases WinForms capture between clicks; preserve an idle multipoint draft.
             ResetCursor();

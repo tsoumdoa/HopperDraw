@@ -414,6 +414,10 @@ internal static class Program
                             SendMessage(drawing.Handle,0x205,IntPtr.Zero,new IntPtr((20<<16)|20));
                             SendMessage(drawing.Handle,0x7b,drawing.Handle,new IntPtr(-1)); // e.g. Shift+F10 afterwards
                             Check(drawing.ContextRequests==before+1,"stale suppression swallowed a later keyboard menu request (requests: "+(drawing.ContextRequests-before)+")");
+                            controller.SuppressContextMenu(); // a right gesture that is interrupted, never released here
+                            SendMessage(drawing.Handle,0x1f,IntPtr.Zero,IntPtr.Zero); // WM_CANCELMODE
+                            SendMessage(drawing.Handle,0x7b,drawing.Handle,new IntPtr(-1));
+                            Check(drawing.ContextRequests==before+2,"interrupted right gesture left suppression armed");
                         });
                     });
                     Run("text Escape commits once after flyout dismissal and retains the buffer",()=>
