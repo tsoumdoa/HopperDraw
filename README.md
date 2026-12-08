@@ -13,8 +13,8 @@ Place the **Hopper Draw** component (Params / Util), then press **D D** on the
 canvas to open the tool strip and start drawing (Rectangle by default):
 Select (V), Rectangle (R), Ellipse (O), Line (L), Curve (C), Pen (P), Text (T), and lock.
 Each tool button shows its shortcut letter in the bottom-right corner.
-D D resumes the last-used tool in this canvas session. Escape returns to Select;
-Escape again (or Select, then Escape) closes the strip. With an enabled component,
+D D resumes the last-used tool in this canvas session. Escape steps back one level:
+flyout → draft → armed tool → Select → strip closed. With an enabled component,
 a bare D is consumed while waiting for the second D.
 
 The component always displays **Hopper Draw** on its body. Its read-only outputs
@@ -25,15 +25,25 @@ annotations Behind wires and On top.
 
 Tools return to Select after creating one shape, with the new annotation selected.
 Click lock or press the active tool's key again to keep drawing with it. Escape
-cancels the draft and returns to Select. Shift snaps lines, squares rectangles,
+keeps a Line/Curve with two or more placed points as an open shape and keeps the
+tool armed; a single point or held drag is dropped, with the tool still armed.
+The next Escape returns to Select, and another closes the strip. Switching tools
+(including V) also keeps valid lines and drops single points. Shift snaps lines, squares rectangles,
 or makes ellipses circular. Drag rectangles and ellipses from corner to corner.
 
-Line: drag for one segment, or click vertices. Enter, double-click or clicking
-the endpoint finishes; clicking the first point closes a three-vertex outline.
-Curve uses clicked vertices. Pen draws while held. Text: click or drag a box,
-then type; Ctrl+Enter or Escape commits. Blank new text creates nothing.
-Double-click on empty canvas opens GH search, except when finishing an open
-multi-point Line/Curve draft.
+Line: drag for one segment, or click vertices. Enter, double-click, right-click
+or clicking the last point finishes; clicking the first point closes a
+three-vertex outline. Curve uses clicked vertices. Backspace or exact Ctrl+Z
+removes the last draft point; with no draft Ctrl+Z remains Grasshopper undo.
+Right-click drops a single point; with no draft it opens Grasshopper's normal
+menu and keeps the tool armed. Right-drag pans with the draft kept.
+Pen draws while held; smoothing is in its Stroke style flyout. Drag release and
+all other accept routes follow the lock. Text: click or drag a box, then type;
+Ctrl+Enter, Escape or clicking outside commits. New text follows the lock;
+editing existing text returns to Select. Blank new text creates nothing.
+While typing, Ctrl+Z remains editor undo. Double-click with an armed tool and
+fewer than two points does nothing; with two or more points it accepts. In Select,
+double-click on empty canvas opens GH search.
 
 Remove or disable all Hopper Draw components to turn off drawing, shortcuts and
 annotation editing. Existing annotations remain visible native GH objects.
@@ -47,9 +57,9 @@ in the annotation's context menu. Components, parameters and grips win picks.
 With an enabled Hopper Draw component present, select annotations to edit their
 vertices/endpoints or text-width handles, even while the strip is closed.
 Double-click a text outline or choose **Edit text** from its context menu.
-The bottom style bar and context menus edit selected annotations; selected GH
-groups are not expanded into style targets. While a tool is active they edit its
-session pen. **Use selection style for drawing** copies an agreed selection style. Number keys 1-6 / 0 set stroke or text color; Shift
+The bottom style bar and annotation context menus edit selected annotations;
+selected GH groups are not expanded into style targets. While a tool is active,
+the style bar edits its session pen. **Use selection style for drawing** copies an agreed selection style. Number keys 1-6 / 0 set stroke or text color; Shift
 sets fill. With an enabled component, these keys also restyle selected annotations
 while the strip is closed. Pens are session-only; defaults are black and 8 units.
 Styles include architectural hatches, revision clouds and text borders/fills.

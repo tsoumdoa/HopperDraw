@@ -443,6 +443,17 @@ namespace hopperdraw
         private void BuildStroke(FlyoutLayout layout, StyleTarget target)
         {
             var shapes = target.Shapes; float s = S;
+            if (target is PenTarget pen && pen.Owner.DrawMode == 4)
+            {
+                layout.Heading("Smoothing");
+                foreach (SmoothingLevel level in Enum.GetValues(typeof(SmoothingLevel)))
+                {
+                    var cell = layout.Add(layout.Share(3), 24);
+                    cell.Text = level.ToString(); cell.Tip = "Pen smoothing: " + level;
+                    cell.Checked = pen.Owner.Smoothing == level; cell.Keep = true;
+                    cell.Click = () => { pen.Owner.Smoothing = level; pen.Owner.Redraw(); };
+                }
+            }
             bool live = StyleTarget.Uniform(shapes, x => x.StrokeVisible, out bool visible) && visible;
             bool hidden = StyleTarget.Uniform(shapes, x => x.StrokeVisible, out visible) && !visible;
             bool sameColor = StyleTarget.Uniform(shapes, x => x.OverrideColor?.ToArgb(), out int? color);

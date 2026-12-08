@@ -19,7 +19,7 @@ internal static class EllipseTests
     private static EllipseShape Ellipse() => new EllipseShape(P(20,20),P(220,120));
     internal static void Run()
     {
-        Program.Test("Ellipse strip/menu order, eighth lock cell and shared cursor glyph work through production controls",()=>
+        Program.Test("Ellipse strip order, eighth lock cell and shared cursor glyph work through production controls",()=>
         {
             using (var canvas=new GH_Canvas { Size=new Size(900,500) })
             {
@@ -36,13 +36,6 @@ internal static class EllipseTests
                 Click(2); Program.Check(session.DrawMode==6,"third strip cell did not select ellipse");
                 Click(6); Program.Check(session.DrawMode==5,"text cell was mistaken for lock");
                 Click(7); Program.Check(session.Locked && session.DrawMode==5,"eighth cell did not lock");
-                using (var menu=new ContextMenuStrip())
-                {
-                    AnnotationMenuBuilder.Drawing(menu.Items,session);
-                    var tools=((ToolStripMenuItem)menu.Items[0]).DropDownItems.OfType<ToolStripMenuItem>().ToArray();
-                    Program.Check(tools[0].Name=="Rectangle" && tools[1].Name=="Ellipse" && tools[1].ShortcutKeyDisplayString=="O","menu order/shortcut wrong");
-                    tools[1].PerformClick(); Program.Check(session.DrawMode==6,"menu ellipse did not activate");
-                }
                 using (var bitmap=new Bitmap(strip.Width,strip.Height)) strip.DrawToBitmap(bitmap,new Rectangle(Point.Empty,strip.Size));
                 int cursors=DrawingCursorCache.LiveHandles;
                 using (var cache=new DrawingCursorCache()) Program.Check(cache.Get(6,96).Handle!=IntPtr.Zero,"ellipse cursor badge failed");

@@ -19,11 +19,12 @@ namespace hopperdraw
         private readonly DrawShape _before;
         private readonly Grasshopper.Kernel.GH_Document _document;
         private readonly NativeShapeUndoAction _undo;
-        private bool _done,_down,_autoPan;
+        private bool _done,_down,_autoPan,_doubleClick;
         private readonly GH_CanvasMouseEvent _press;
         private bool Context => _press.Button==MouseButtons.Right;
-        private static ContextMenuStrip _lastMenu;
         private DrawShape _pendingShape;
+        internal bool IsDrawing => _object == null;
+        internal bool HasDraft => _pendingShape != null || _session.Draft.Active;
         internal AnnotationInteraction(CanvasAnnotationController controller,GH_Canvas canvas,GH_CanvasMouseEvent e,NativeShapeObject obj=null,int handle=-1) : base(canvas,e,false)
         {
             _press=e; _controller=controller; _session=controller.Session; _document=canvas.Document; _object=obj; _handle=handle;
@@ -32,6 +33,7 @@ namespace hopperdraw
         public override GH_ObjectResponse RespondToMouseDown(GH_Canvas sender,GH_CanvasMouseEvent e)
         {
             if(_down || _done) return GH_ObjectResponse.Handled; _down=true;
+            _doubleClick=e.Clicks>=2;
             if(!Context && _object==null && e.Clicks<2) _pendingShape=_session.Draft.Down(_session.DrawMode,P(e.CanvasLocation),e.ControlLocation,e.Clicks,Shift,_session.CanvasScale,_session.Smoothing);
             return GH_ObjectResponse.Handled;
         }
@@ -92,9 +94,10 @@ namespace hopperdraw
         }
         public override GH_ObjectResponse RespondToMouseDoubleClick(GH_Canvas sender,GH_CanvasMouseEvent e)
         {
+            _doubleClick=true;
             if(!_done && !Context && _object==null)
             {
-                if(_session.DrawMode==0 || _session.DrawMode==3) _pendingShape=_session.Draft.Finish(_session.DrawMode,false);
+                if(_pendingShape==null && (_session.DrawMode==0 || _session.DrawMode==3)) _pendingShape=_session.Draft.Finish(_session.DrawMode,false);
             }
             return GH_ObjectResponse.Handled;
         }
@@ -104,9 +107,10 @@ namespace hopperdraw
             _done=true; StopPan();
             if(Context)
             {
-                var menu=new ContextMenuStrip(); AnnotationMenuBuilder.Drawing(menu.Items,_session);
-                AnnotationMenuBuilder.Release(_lastMenu); _lastMenu=menu;
-                sender.BeginInvoke(new Action(()=> { if(!sender.IsDisposed) menu.Show(sender,e.ControlLocation); }));
+                // The press was captured only because a draft existed. Navigation takes over on drag.
+                _controller.SuppressContextMenu();
+                if(!AnnotationDraft.Moved(ControlPointDown,e.ControlLocation,SystemInformation.DragSize))
+                    _session.EndDraft(FinishDisposition.FollowLock);
                 return GH_ObjectResponse.Release;
             }
             if(_object!=null)
@@ -123,12 +127,24 @@ namespace hopperdraw
             }
             else
             {
-                var completed=_pendingShape ?? _session.Draft.Up(_session.DrawMode,P(e.CanvasLocation),e.ControlLocation,Shift,SystemInformation.DragSize,_session.CanvasScale);
+                var completed=_pendingShape ?? (_doubleClick ? null : _session.Draft.Up(_session.DrawMode,P(e.CanvasLocation),e.ControlLocation,Shift,SystemInformation.DragSize,_session.CanvasScale));
                 var placement=_session.Draft.TakePlacement();
                 if(placement!=null) { var text=new TextShape(); _session.ApplyPen(text); placement.Fit(text); _controller.PlaceTextAfterRelease(_session,text); }
-                else _session.CompleteDraft(completed);
+                else
+                {
+                    if(completed!=null) _controller.FinishedLeftClick();
+                    _session.CompleteDraft(completed);
+                }
             }
             sender.Invalidate(); return GH_ObjectResponse.Release;
+        }
+        internal DrawShape TakeDraft()
+        {
+            if(!IsDrawing) { Cancel(); return null; }
+            if(_done) return _session.Draft.End(_session.DrawMode);
+            _done=true; StopPan();
+            var shape=_pendingShape ?? _session.Draft.End(_session.DrawMode);
+            _pendingShape=null; return shape;
         }
         internal void Cancel(bool restore = true)
         {

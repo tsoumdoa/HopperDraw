@@ -17,7 +17,7 @@ namespace hopperdraw
         private readonly HashSet<NativeShapeObject> _annotations = new HashSet<NativeShapeObject>();
 
         public HopperDrawComponent() : base("Hopper Draw", "Hopper Draw",
-            "Place this component to enable drawing. Press D D on the canvas to draw; Esc returns to Select, then closes the strip.", "Params", "Util")
+            "Place this component to enable drawing. Press D D on the canvas to draw. Accept follows the lock; Esc steps back, keeping valid lines and committing text.", "Params", "Util")
         {
             Message = "D D to draw"; IconDisplayMode = GH_IconDisplayMode.name;
             _observation = new AnnotationDocumentBinding<GH_Document>(StartObservingAnnotations, StopObservingAnnotations);

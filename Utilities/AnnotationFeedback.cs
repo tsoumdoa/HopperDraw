@@ -9,8 +9,19 @@ namespace hopperdraw
     // The fading one-line hint above the style bar. Tool and pen state live in the bar itself.
     internal static class AnnotationFeedback
     {
-        internal static readonly string EditingHint = "Ctrl+Enter commits · Esc cancels · Ctrl+B / I formats";
+        internal static readonly string EditingHint = "Ctrl+Enter or Esc commits · Ctrl+B / I formats";
         internal static string ToolHint(int mode) => DrawingTool.Get(mode).Hint;
+        internal static string DraftHint(DrawingSession owner)
+        {
+            if (owner.Draft.Held) return "Release to finish · Esc drops this stroke and keeps the tool";
+            if (owner.Draft.Active && owner.DrawMode == 5) return "Release to type · Esc drops the placement and keeps the tool";
+            if (owner.Draft.Active && (owner.DrawMode == 2 || owner.DrawMode == 6))
+                return "Release or click the next corner to finish · Esc drops the draft and keeps the tool";
+            if ((owner.DrawMode == 0 || owner.DrawMode == 3) && owner.Draft.MultiPoint)
+                return "Click to add · Enter, double-click or right-click to finish · Esc keeps the line";
+            if (owner.Draft.Active) return "Click the next point · Esc or right-click drops this point and keeps the tool";
+            return ToolHint(owner.DrawMode);
+        }
         // The hint repaints on every pointer move in drawing mode: fonts, brush and format are cached. UI-thread only.
         private static readonly Dictionary<int,Font> Fonts=new Dictionary<int,Font>();
         private static readonly SolidBrush HintInk=new SolidBrush(Color.Gray);
@@ -43,7 +54,7 @@ namespace hopperdraw
                 var box=HintBox(canvas.ClientSize,g.DpiX,clearance);
                 if(box.Width<1 || box.Height<1) return;
                 HintInk.Color=Color.FromArgb((int)(alpha*190),65,65,65);
-                g.DrawString(clock.Text(editing ? EditingHint : ToolHint(owner.DrawMode)),For(g.DpiX),HintInk,box,HintFormat);
+                g.DrawString(clock.Text(editing ? EditingHint : DraftHint(owner)),For(g.DpiX),HintInk,box,HintFormat);
             }
             catch(Exception ex) { System.Diagnostics.Debug.WriteLine("HopperDraw hint skipped: "+ex.Message); }
             finally { g.Restore(state); }

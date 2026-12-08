@@ -43,6 +43,7 @@ namespace hopperdraw
             internal Action<int, MouseEventArgs, bool> Mouse;
             internal Func<Keys, bool> Command;
             internal Action Lost;
+            internal Func<bool> ContextMenu;
 
 
             internal Registration(CanvasDrawingShortcut hook)
@@ -97,10 +98,11 @@ namespace hopperdraw
         {
             // Rhino's native loop can preprocess keys without running IMessageFilters.
             // GH_Canvas inherits Control's dialog-key classification, so Escape can be
-            // consumed before WndProc. Claim only an Escape our command handler owns,
-            // and send it on to the HWND hook (which swallows the already-claimed down).
-            // Menus and native interactions still get Escape when our handler declines.
-            if (args.KeyCode == Keys.Escape && RouteCommand(args.KeyCode)) args.IsInputKey = true;
+            // consumed before WndProc; Ctrl+Z can likewise reach the host's undo menu first.
+            // Claim only commands our handler owns, then send them to the HWND hook
+            // (which swallows the already-claimed down). No-draft undo stays native.
+            bool candidate = args.KeyCode == Keys.Escape || args.KeyCode == Keys.Z && Control.ModifierKeys == Keys.Control;
+            if (candidate && RouteCommand(args.KeyCode)) args.IsInputKey = true;
         }
 
         private void Remove(Registration registration)
@@ -188,6 +190,9 @@ namespace hopperdraw
         }
         protected override void WndProc(ref Message message)
         {
+            if (message.Msg == 0x7b)
+                foreach (var owner in _owners.ToArray())
+                    if (owner.ContextMenu?.Invoke() == true) { message.Result = IntPtr.Zero; return; }
             RouteMouse(message.Msg, message.LParam, false);
             if (message.Msg == KillFocusMessage || message.Msg == 0x215 || message.Msg == 0x1f)
             {
