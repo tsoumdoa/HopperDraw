@@ -8,7 +8,8 @@ using System.Linq;
 namespace hopperdraw
 {
     // Explicit attributes keep selection-dependent effects (reveal, hatch ink, box fitting)
-    // out of the remembered style. Cloud and placement are deliberately absent.
+    // out of the remembered style. Cloud decoration and placement are absent; the
+    // separate CloudArc setting remembers only the Cloud tool's preferred arc size.
     internal enum StyleAttribute
     {
         StrokeColor, Width, Dash, StrokeVisible, FillColor, FillOpacity, Hatch, HatchScale,
@@ -41,6 +42,12 @@ namespace hopperdraw
         private readonly List<Color> _recent = new List<Color>();
         internal IReadOnlyList<Color> Recent => _recent;
         internal event Action Changed;
+        internal double LastCloudSize { get; private set; } = 48;
+        internal void RememberCloud(double size)
+        {
+            if (size != 24 && size != 48 && size != 96) return;
+            LastCloudSize = size; Save(); Changed?.Invoke();
+        }
 
         internal CurrentStyle(CurrentStyleSettings settings)
         {
@@ -51,6 +58,7 @@ namespace hopperdraw
                 Load(attribute, false);
                 if (attribute != StyleAttribute.TextColor) Load(attribute, true);
             }
+            if (double.TryParse(Read("CloudArc"), NumberStyles.Float, CultureInfo.InvariantCulture, out double arc) && (arc == 24 || arc == 48 || arc == 96)) LastCloudSize = arc;
             // The geometric stroke and text glyph use the same ink; the text border is separate.
             _text.TextColorOverride = _geometry.OverrideColor;
             foreach (var token in Read("Recent").Split(','))
@@ -62,6 +70,7 @@ namespace hopperdraw
         {
             _geometry = new FrameShape { ThicknessMultiplier = .5f };
             _text = new TextShape { ThicknessMultiplier = .5f };
+            LastCloudSize = 48; // Reset returns the Cloud tool to its default M arc too
         }
         internal void Reset() { Defaults(); Save(); Changed?.Invoke(); }
         internal DrawShape GeometrySample() { var shape = new FrameShape(); Apply(shape); return shape; }
@@ -185,6 +194,7 @@ namespace hopperdraw
             if (_settings == null) return;
             try
             {
+                _settings.Write(Prefix + "CloudArc", LastCloudSize.ToString(CultureInfo.InvariantCulture));
                 WriteShape("Shape.", _geometry); WriteShape("Text.", _text);
                 _settings.Write(Prefix + "Recent", string.Join(",", _recent.Select(c => c.ToArgb().ToString(CultureInfo.InvariantCulture))));
                 _settings.Flush();

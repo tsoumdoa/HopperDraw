@@ -477,7 +477,7 @@ namespace hopperdraw
                 bool finished = active.Done; // inside its own mouse-up: GH releases it on Release
                 var shape = active.TakeDraft(); if (!finished) _canvas.ActiveInteraction = null; return shape;
             }
-            return Session.Draft.End(Session.DrawMode);
+            return Session.Draft.End(Session.GeometryMode);
         }
         private bool _suppressContextMenu;
         private bool _finishedLeftClick;
@@ -713,7 +713,7 @@ namespace hopperdraw
             if(DrawingOwner!=null && Session.Draft.Active && !Session.Draft.Held &&
                 (data==(Keys.Control|Keys.Z) || mods==Keys.None && (key==Keys.Enter || key==Keys.Back)))
             {
-                if(key==Keys.Back || key==Keys.Z) Session.Draft.Backspace(); else if(Session.DrawMode==0 || Session.DrawMode==3) Session.CompleteDraft(Session.Draft.Finish(Session.DrawMode,false));
+                if(key==Keys.Back || key==Keys.Z) Session.Draft.Backspace(); else if(Session.DrawMode==0) Session.CompleteDraft(Session.Draft.Finish(Session.GeometryMode,false));
                 Session.Redraw(); return true;
             }
             return false;
@@ -750,7 +750,7 @@ namespace hopperdraw
             {
                 var mouse=canvas.Viewport.UnprojectPoint(canvas.PointToClient(Control.MousePosition));
                 var point=new Rhino.Geometry.Point3d(mouse.X,mouse.Y,0);
-                var preview=drawing.Draft.Preview(drawing.DrawMode,point,(Control.ModifierKeys & Keys.Shift)!=0);
+                var preview=drawing.Draft.Preview(drawing.GeometryMode,point,(Control.ModifierKeys & Keys.Shift)!=0);
                 if(preview!=null) { if(drawing.DrawMode==5) drawing.TextPen.CopyStyleTo(preview); else drawing.ApplyPen(preview); ShapeRenderer.Render(canvas.Graphics,preview,Color.Black,8); ShapeRenderer.Ghost(canvas.Graphics,preview,Color.Black,drawing.CanvasScale); }
                 if(drawing.Draft.NearStart(point,drawing.CanvasScale)) using(var ring=new Pen(Color.LimeGreen,2*drawing.CanvasScale))
                 { var first=drawing.Draft.Points[0]; float r=9*drawing.CanvasScale; canvas.Graphics.DrawEllipse(ring,(float)first.X-r,(float)first.Y-r,2*r,2*r); }

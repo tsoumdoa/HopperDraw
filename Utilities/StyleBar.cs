@@ -22,7 +22,7 @@ namespace hopperdraw
             var shapes = target.Shapes;
             if (shapes.Length != 1) return shapes.Length + " shapes";
             var shape = shapes[0];
-            return shape is TextShape ? "Text" : shape is FrameShape ? "Rectangle" : shape is EllipseShape ? "Ellipse" : shape is CurveShape ? "Curve" : "Line";
+            return shape is TextShape ? "Text" : shape is FrameShape ? (shape.CloudSize>0 ? "Cloud" : "Rectangle") : shape is EllipseShape ? "Ellipse" : "Line";
         }
         internal bool Typing;        // a text is being typed: plain keys are text, only the Ctrl chords remain
     }
@@ -346,7 +346,7 @@ namespace hopperdraw
                 Add(Part.Fill,34,target.FillShapes.Length > 0 ? "Fill color " + Keyed(StyleKeys.Digits,true) : "Fill applies to closed shapes and text boxes",target.FillShapes.Length>0); Divide();
                 for(int i=0;i<4;i++) Add(Part.Width,26,StyleTarget.WidthNames[i] + " · " + (8*StyleTarget.Widths[i]) + " units",index:i);
                 Divide(); Add(Part.Dash,28,"Line type");
-                Add(Part.Edges,28,"Edges: Straight / Cloud",target.CloudShapes.Length>0);
+                Add(Part.Edges,28,target.LineEdges ? "Edges: Sharp / Round" : "Edges: Straight / Cloud",target.LineEdges || target.CloudShapes.Length>0);
                 Add(Part.Layer,28,"Layer: Behind wires / On top", target is SelectionTarget || target is PenTarget);
             }
             if (target.Texts.Length > 0)
@@ -357,7 +357,7 @@ namespace hopperdraw
                 Divide(); Add(Part.Bold,24,"Bold (Ctrl+B)"); Add(Part.Italic,24,"Italic (Ctrl+I)");
                 if (target.AllText)
                 {
-                    Divide(); Add(Part.Stroke,28,"Box border: color, width, line type and edges"); Add(Part.Fill,28,"Box fill");
+                    Divide(); Add(Part.Stroke,28,"Box border: color, width, line type and edges"); Add(Part.Fill,28,"Box fill"); Add(Part.Edges,24,"Edges: Straight / Cloud",target.CloudShapes.Length>0);
                 }
             }
             // Compact uniformly instead of dropping controls when the canvas is narrow.
@@ -564,16 +564,27 @@ namespace hopperdraw
         }
         private void BuildEdges(FlyoutLayout layout, StyleTarget target)
         {
+            if(target.LineEdges)
+            {
+                layout.Heading("Edges");
+                foreach(bool round in new[]{false,true})
+                {
+                    var cell=layout.Add(layout.Share(2),28);
+                    cell.Text=round ? "Round" : "Sharp"; cell.Checked=target.Round==round; cell.Keep=true;
+                    cell.Click=()=>target.SetRound(round);
+                }
+                return;
+            }
             float s=S;
             var clouds = target.CloudShapes;
-            layout.Heading("Cloud");
+            layout.Heading("Edges");
             bool sameCloud = StyleTarget.Uniform(clouds, x => x.CloudSize, out double cloud);
             for (int i = 0; i < StyleTarget.Clouds.Length; i++)
             {
                 int index = i; double v = StyleTarget.Clouds[i];
-                var cell = layout.Add(layout.Share(4), 36);
-                string label = new[] { "Off", "S", "M", "L" }[i];
-                cell.Tip = clouds.Length == 0 ? "Cloud applies to closed shapes and text boxes" : "Cloud: " + StyleTarget.CloudNames[i];
+                var cell = layout.Add(layout.Share(4), 42);
+                string label = new[] { "Straight", "Cloud S", "Cloud M", "Cloud L" }[i];
+                cell.Tip = index==0 ? "Straight" : "Cloud: " + StyleTarget.CloudNames[i];
                 cell.Checked = sameCloud && cloud == v; cell.Keep = true;
                 cell.Click = clouds.Length == 0 ? (Action)null : () => target.Cloud(v);
                 cell.Draw = (g, r) =>
@@ -694,6 +705,7 @@ namespace hopperdraw
                 case Part.Bold: return StyleTarget.Uniform(target.Texts,t=>t.Bold,out bool bold) && bold;
                 case Part.Italic: return StyleTarget.Uniform(target.Texts,t=>t.Italic,out bool italic) && italic;
                 case Part.Layer: return target.OnTop==true;
+                case Part.Edges: return _open==item.Part || target.Round==true || target.CloudShapes.Any(s=>s.CloudSize>0);
                 default: return _open==item.Part;
             }
         }
@@ -734,7 +746,7 @@ namespace hopperdraw
                         break;
                     case Part.Dash:
                         LineSample(g,b,ink,1.5f*s,target.Shapes[0].LineType,s); break;
-                    case Part.Edges: ToolGlyph.Draw(g,2,Centered(b,16*s,16*s),ink,1.3f*s); break;
+                    case Part.Edges: ToolGlyph.Draw(g,target.LineEdges ? (target.Round==true ? 3 : 0) : 7,Centered(b,16*s,16*s),ink,1.3f*s); break;
                     case Part.Layer:
                         g.DrawRectangle(pen,cx-7*s,cy-5*s,10*s,7*s); g.DrawRectangle(pen,cx-3*s,cy-1*s,10*s,7*s); break;
                 }

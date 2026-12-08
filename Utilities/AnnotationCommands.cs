@@ -7,10 +7,12 @@ namespace hopperdraw
     internal static class AnnotationCommands
     {
         internal static bool Apply(IEnumerable<NativeShapeObject> objects, string name, Action<DrawShape> edit)
+            => Replace(objects, name, shape => { edit(shape); return shape; });
+        internal static bool Replace(IEnumerable<NativeShapeObject> objects, string name, Func<DrawShape,DrawShape> edit)
         {
             var changes = objects.Where(o => !o.IsOpaque).Distinct().Select(o =>
             {
-                o.Attributes.PerformLayout(); var candidate = ShapeSnapshot.Clone(o.Shape); edit(candidate);
+                o.Attributes.PerformLayout(); var candidate = edit(ShapeSnapshot.Clone(o.Shape));
                 return new { Object = o, Shape = candidate };
             }).Where(p => !ShapeSnapshot.Same(p.Object.Shape, p.Shape)).ToArray();
             if (changes.Length == 0) return false;

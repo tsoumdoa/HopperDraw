@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -180,7 +180,8 @@ internal static class Program
                                 Down(drawing,Keys.R); Down(drawing,Keys.R,true); Up(drawing,Keys.R); Application.DoEvents();
                                 Check(session.Locked && _forwarded==0 && _characters==0,"tool repeat/leak");
                                 Tap(drawing,Keys.R); Check(!session.Locked,"fresh press did not unlock");
-                                foreach(var key in new[]{Keys.O,Keys.L,Keys.C,Keys.P,Keys.T,Keys.V}) Tap(drawing,key);
+                                foreach(var entry in new[]{(Keys.O,6),(Keys.C,7),(Keys.L,0),(Keys.P,4),(Keys.T,5),(Keys.V,-1)})
+                                { Tap(drawing,entry.Item1); Check(session.DrawMode==entry.Item2,"production tool key map wrong: "+entry.Item1); }
                                 Check(session.DrawMode==-1,"tools did not route");
                                 Tap(drawing,Keys.Escape); Check(!session.Activation.Open,"Escape in Select did not close strip");
                                 Tap(drawing,Keys.D); Tap(drawing,Keys.D); Check(session.DrawMode==5,"DD forgot last tool");

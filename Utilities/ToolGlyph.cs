@@ -13,13 +13,19 @@ namespace hopperdraw
             switch(tool)
             {
                 case -1: p.AddPolygon(new[]{new PointF(3,2),new PointF(12,9),new PointF(8,9),new PointF(6,14)}); break;
-                case 0: p.AddLine(3,13,13,3); break;
+                case 0: p.AddLine(4,12,12,4); p.StartFigure(); p.AddEllipse(2,10,4,4); p.StartFigure(); p.AddEllipse(10,2,4,4); break;
                 case 1: p.AddLines(new[]{new PointF(2,12),new PointF(6,4),new PointF(10,11),new PointF(14,5)}); break;
                 case 2: p.AddRectangle(new RectangleF(2,3,12,10)); break;
                 case 3: p.AddBezier(2,12,4,-2,11,19,14,3); break;
-                case 4: p.AddBeziers(new[]{new PointF(2,12),new PointF(4,1),new PointF(7,2),new PointF(7,8),new PointF(7,16),new PointF(11,14),new PointF(14,4)}); break;
+                case 4:
+                    p.AddPolygon(new[]{new PointF(2,14),new PointF(3,10),new PointF(11,2),new PointF(14,5),new PointF(6,13)});
+                    p.StartFigure(); p.AddLine(9,4,12,7); break;
                 case 5: p.AddLine(3,3,13,3); p.StartFigure(); p.AddLine(8,3,8,14); break;
                 case 6: p.AddEllipse(new RectangleF(2,3,12,10)); break;
+                case 7:
+                    p.AddBezier(3,12,-1,11,0,7,3,6); p.AddBezier(3,6,2,2,6,1,8,3);
+                    p.AddBezier(8,3,11,0,15,3,13,6); p.AddBezier(13,6,17,7,16,12,13,12);
+                    p.AddBezier(13,12,12,15,8,15,7,13); p.AddBezier(7,13,5,15,2,15,3,12); p.CloseFigure(); break;
                 default: throw new ArgumentOutOfRangeException(nameof(tool));
             }
             return p;
