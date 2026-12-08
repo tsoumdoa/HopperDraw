@@ -89,7 +89,8 @@ internal static class EllipseTests
             Program.Check(edited.BottomRight==precise.BottomRight,"opposite corner lost double precision");
             var native=new NativeShapeObject(before,Color.Black,8); native.Attributes.Selected=true;
             var attrs=(NativeShapeAttributes)native.Attributes;
-            for (int i=0;i<4;i++) Program.Check(attrs.HandleAt(before.GetPoints()[i])==-1 && NativeShapeAttributes.FindHandle(native.Shape,before.GetPoints()[i],1)==i,"corner handle absent");
+            var handles=SelectionChrome.Handles(native.Shape,1);
+            for (int i=0;i<4;i++) Program.Check(attrs.HandleAt(handles[i])==-1 && NativeShapeAttributes.FindHandle(native.Shape,handles[i],1)==i,"corner handle absent");
         });
 
         Program.Test("Ellipse native picking, window/crossing selection and stroke bounds use the curved boundary",()=>

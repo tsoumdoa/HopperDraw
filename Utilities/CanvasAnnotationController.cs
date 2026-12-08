@@ -671,8 +671,11 @@ namespace hopperdraw
             if(message==0x204 && !rightDraft) return;
             if(!rightDraft && ComponentAt(_canvas.Document,p)) return;
             // Selected handles have explicit regions, even when outside the shape's outline.
-            var handleObject=DrawingOwner!=null || message==0x203 || (Control.ModifierKeys & Keys.Control)!=0 ? null : Selected.Reverse().FirstOrDefault(o=>((NativeShapeAttributes)o.Attributes).HandleAt(p)>=0);
+            var handleObject=DrawingOwner!=null || (Control.ModifierKeys & Keys.Control)!=0 ? null : Selected.Reverse().FirstOrDefault(o=>((NativeShapeAttributes)o.Attributes).HandleAt(p)>=0);
             int handle=handleObject==null ? -1 : ((NativeShapeAttributes)handleObject.Attributes).HandleAt(p);
+            // A double-click on a text corner opens the editor (GH routes it to the attributes);
+            // only side handles own double-click (auto width).
+            if(message==0x203 && handleObject?.Shape is TextShape && handle>=0 && !TextShape.IsSideHandle(handle)) { handle=-1; handleObject=null; }
             var drawing=DrawingOwner;
             if(handle<0 && drawing==null || message==0x204 && drawing==null) return;
             if(message==0x204) { handle=-1; handleObject=null; }
@@ -732,7 +735,8 @@ namespace hopperdraw
                 var p=_canvas.Viewport.UnprojectPoint(e.Location);
                 if(!ComponentAt(_canvas.Document,p))
                 {
-                    if(DrawingOwner==null && Selected.Any(o=>((NativeShapeAttributes)o.Attributes).HandleAt(p)>=0)) cursor=Cursors.SizeAll;
+                    var hovered=DrawingOwner==null ? Selected.Reverse().FirstOrDefault(o=>((NativeShapeAttributes)o.Attributes).HandleAt(p)>=0) : null;
+                    if(hovered!=null) cursor=SelectionChrome.CursorFor(hovered.Shape,((NativeShapeAttributes)hovered.Attributes).HandleAt(p));
                     else if(DrawingOwner!=null && !CanvasObjectAt(p)) cursor=_cursors.Get(Session.DrawMode,_canvas.DeviceDpi);
                 }
             }

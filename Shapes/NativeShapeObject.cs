@@ -221,7 +221,7 @@ namespace hopperdraw
             get
             {
                 var canvas = Instances.IsDocumentEditor ? Instances.ActiveCanvas : null;
-                return canvas != null && canvas.Document == Owner.OnPingDocument() ? 1 / Math.Max(.01f, canvas.Viewport.Zoom) : _scale;
+                return canvas != null && canvas.Document == Owner.OnPingDocument() ? SelectionChrome.Scale(canvas.Viewport.Zoom, canvas.DeviceDpi) : _scale;
             }
         }
 
@@ -233,14 +233,24 @@ namespace hopperdraw
         }
         internal static int FindHandle(DrawShape shape, PointF point, float scale)
         {
-            var points = shape.EditHandles;
-            for(int i=0;i<points.Length;i++) if(GeometryUtilities.Distance(point,points[i]) <= 6*scale) return i;
-            return -1;
+            var points = SelectionChrome.Handles(shape,scale);
+            int nearest=-1; double distance=SelectionChrome.HitRadius(scale);
+            for(int i=0;i<points.Length;i++)
+            {
+                double candidate=GeometryUtilities.Distance(point,points[i]);
+                if(candidate<=distance) { nearest=i; distance=candidate; }
+            }
+            return nearest;
         }
         public override GH_ObjectResponse RespondToMouseDoubleClick(GH_Canvas sender,GH_CanvasMouseEvent e)
         {
             if(DrawingGate.CanEdit(sender.Document) && e.Button==MouseButtons.Left && Owner.Shape is TextShape && !Owner.IsOpaque)
-            { CanvasAnnotationController.EditNative(sender,Owner); return GH_ObjectResponse.Handled; }
+            {
+                if (TextShape.IsSideHandle(HandleAt(e.CanvasLocation)))
+                    AnnotationCommands.Apply(new[]{Owner},"Auto text width",s=>((TextShape)s).AutoWidth(HandleAt(e.CanvasLocation)));
+                else CanvasAnnotationController.EditNative(sender,Owner);
+                return GH_ObjectResponse.Handled;
+            }
             return GH_ObjectResponse.Ignore;
         }
         private bool Hit(PointF point)
@@ -285,7 +295,7 @@ namespace hopperdraw
         {
             if (Owner.OnTop || Owner.IsOpaque) return;
             PerformLayout();
-            _scale = 1 / Math.Max(.01f, zoom);
+            _scale = SelectionChrome.Scale(zoom, graphics.DpiX);
             // Graphics carries the current canvas or export-tile transform and clip.
             if (graphics.IsVisible(Bounds)) ShapeRenderer.Render(graphics, Owner.Shape, Owner.BaseColor, Owner.BaseWidth);
         }
@@ -293,11 +303,11 @@ namespace hopperdraw
         internal void Draw(Graphics graphics, GH_CanvasChannel channel, float zoom, bool editingEnabled = false)
         {
             PerformLayout();
-            _scale = 1 / Math.Max(.01f, zoom);
+            _scale = SelectionChrome.Scale(zoom, graphics.DpiX);
             if (Owner.IsOpaque)
             {
                 if (channel == GH_CanvasChannel.Overlay)
-                    using (var marker = new Pen(Selected ? Color.ForestGreen : Color.DarkOrange, 2 * _scale) { DashStyle = DashStyle.Dash })
+                    using (var marker = new Pen(Selected ? SelectionChrome.Blue : Color.DarkOrange, (Selected ? 1 : 2) * _scale) { DashStyle = Selected ? DashStyle.Solid : DashStyle.Dash })
                         graphics.DrawRectangle(marker, Bounds.X, Bounds.Y, Bounds.Width, Bounds.Height);
                 return;
             }
