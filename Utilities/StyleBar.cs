@@ -95,7 +95,12 @@ namespace hopperdraw
         internal string Tip, Text;
         // Key: the shortcut of a clickable cell (added to its tooltip). Legend: its key cap, shown in a strip
         // under the cell. Hint: grey text at the right edge (the modifier of a heading's section, a row's key).
-        internal string Key, Hint;
+        internal string Key, Hint, Legend;
+        // An empty legend reserves the same strip for unkeyed swatches in a keyed grid.
+        internal RectangleF BodyBounds(float scale) => new RectangleF(Bounds.X, Bounds.Y, Bounds.Width,
+            Bounds.Height - (Legend == null ? 0 : 14 * scale));
+        internal RectangleF LegendBounds(float scale) => new RectangleF(Bounds.X, BodyBounds(scale).Bottom, Bounds.Width,
+            Legend == null ? 0 : 14 * scale);
         internal bool Checked, Keep, Left;
         internal FontStyle Style;
         internal float TextSize = 12;
@@ -128,7 +133,8 @@ namespace hopperdraw
             return cell;
         }
         // Equal cells filling the inner width, `count` to a row.
-        internal float Share(int count) => (Inner - (count - 1) * Gap) / count;
+        // Never degenerate on very narrow canvases: cells keep a minimum and wrap instead.
+        internal float Share(int count) => Math.Max(12f, (Inner - (count - 1) * Gap) / count);
         internal Size Size => new Size((int)Math.Ceiling((Inner + 2 * Pad) * Scale),
             (int)Math.Ceiling((_y + (_row > 0 ? _row : -Gap) + Pad) * Scale));
     }
@@ -139,6 +145,9 @@ namespace hopperdraw
         private readonly StyleBar _bar;
         private List<FlyoutCell> _cells = new List<FlyoutCell>();
         private int _hover = -1, _pressed = -1;
+        private int _contentHeight;
+        internal int ScrollOffset { get; private set; }
+        internal int ViewportHeight => _contentHeight > Height ? Math.Max(0, Height - (int)(24 * S)) : Height;
         internal IReadOnlyList<FlyoutCell> Cells => _cells;
         internal StyleFlyout(StyleBar bar) { _bar = bar; }
         // anchor: centre of the opening button's top edge, in parent client pixels.
@@ -147,18 +156,36 @@ namespace hopperdraw
             _cells = layout.Cells; Backdrop = _bar.Backdrop;
             var size = layout.Size; var host = Parent?.ClientSize ?? size;
             int x = Math.Max(0, Math.Min(anchor.X - size.Width / 2, host.Width - size.Width));
-            int y = Math.Max(0, anchor.Y - size.Height - (int)(6 * S));
-            SetBounds(x, y, size.Width, size.Height);
+            // Room above the bar, so a tall flyout scrolls instead of covering the bar.
+            // With too little room (a tiny canvas) it overlaps the bar but stays inside the canvas.
+            int height = Math.Min(Math.Min(size.Height, host.Height), Math.Max(Math.Min(size.Height, (int)(80 * S)), anchor.Y - (int)(6 * S)));
+            int y = Math.Max(0, anchor.Y - height - (int)(6 * S));
+            _contentHeight = size.Height;
+            SetBounds(x, y, size.Width, height);
+            // Clamp only: a refresh while open must keep hover and press state.
+            ScrollOffset = Math.Max(0, Math.Min(ScrollOffset, _contentHeight - ViewportHeight));
             if (_hover >= _cells.Count) _hover = -1;
             if (!Visible) { Visible = true; BringToFront(); }
             Invalidate();
         }
         internal void Close()
         {
-            Visible = false; _cells = new List<FlyoutCell>(); _hover = _pressed = -1; Tip(null);
+            Visible = false; _cells = new List<FlyoutCell>(); _hover = _pressed = -1; ScrollOffset = 0; Tip(null);
+        }
+        internal void ScrollBy(int pixels)
+        {
+            ScrollOffset = Math.Max(0, Math.Min(ScrollOffset + pixels, _contentHeight - ViewportHeight));
+            _hover = _pressed = -1; Tip(null); Invalidate();
+        }
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            ScrollBy(-(int)(e.Delta / 120f * 72 * S));
+            if (e is HandledMouseEventArgs handled) handled.Handled = true;
         }
         private int At(Point p)
         {
+            if (p.Y >= ViewportHeight) return -1;
+            p.Y += ScrollOffset;
             for (int i = 0; i < _cells.Count; i++) if (_cells[i].Click != null && _cells[i].Bounds.Contains(p)) return i;
             return -1;
         }
@@ -172,6 +199,9 @@ namespace hopperdraw
         protected override void OnMouseDown(MouseEventArgs e)
         {
             _bar.PointerPressed?.Invoke();
+            // The footer provides click scrolling without taking focus from the canvas/text editor.
+            if (e.Button == MouseButtons.Left && e.Y >= ViewportHeight)
+            { ScrollBy((int)(72 * S) * (e.X < Width / 2 ? -1 : 1)); return; }
             if (e.Button == MouseButtons.Left) { _pressed = At(e.Location); Invalidate(); }
         }
         protected override void OnMouseUp(MouseEventArgs e)
@@ -182,6 +212,9 @@ namespace hopperdraw
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics; float s = S; PaintPanel(g);
+            var saved = g.Save();
+            g.SetClip(new Rectangle(0, 0, Width, ViewportHeight));
+            g.TranslateTransform(0, -ScrollOffset);
             using (var ink = new SolidBrush(Ink))
             using (var muted = new SolidBrush(Muted))
             using (var keys = new SolidBrush(Color.FromArgb(150, 150, 150)))
@@ -198,7 +231,7 @@ namespace hopperdraw
                         else if (i == _hover || i == _pressed) FillRounded(g, cell.Bounds, 5 * s, i == _pressed ? Down : Hot);
                     }
                     // The content sits above the key cap.
-                    var body = cell.Bounds;
+                    var body = cell.BodyBounds(s);
                     cell.Draw?.Invoke(g, body);
                     if (cell.Text != null)
                     {
@@ -208,7 +241,19 @@ namespace hopperdraw
                     }
                     if (cell.Hint != null)
                         g.DrawString(cell.Hint, UiFont(FontStyle.Regular, 10), keys, cell.Click == null ? cell.Bounds : new RectangleF(body.Left, body.Top, body.Width - 8 * s, body.Height), right);
+                    if (!string.IsNullOrEmpty(cell.Legend))
+                        g.DrawString(cell.Legend, UiFont(FontStyle.Regular, 10), muted, cell.LegendBounds(s), centre);
                     if (cell.Checked) using (var path = Rounded(RectangleF.Inflate(cell.Bounds, -.75f * s, -.75f * s), 5 * s)) g.DrawPath(ring, path);
+                }
+            g.Restore(saved);
+            if (ViewportHeight < Height)
+                using (var brush = new SolidBrush(Muted))
+                using (var line = new Pen(Edge))
+                using (var centre = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                {
+                    g.DrawLine(line, 8 * s, ViewportHeight, Width - 8 * s, ViewportHeight);
+                    g.DrawString("↑ Up", UiFont(FontStyle.Regular, 10), brush, new RectangleF(0, ViewportHeight, Width / 2f, Height - ViewportHeight), centre);
+                    g.DrawString("Down ↓", UiFont(FontStyle.Regular, 10), brush, new RectangleF(Width / 2f, ViewportHeight, Width / 2f, Height - ViewportHeight), centre);
                 }
         }
     }
@@ -291,7 +336,7 @@ namespace hopperdraw
                     Add(Part.Larger, 24, "Larger text" + (typing ? " (Ctrl+.)" : ""));
                     Add(Part.Bold, Button, "Bold" + (typing ? " (Ctrl+B)" : ""));
                     Add(Part.Italic, Button, "Italic" + (typing ? " (Ctrl+I)" : ""));
-                    Add(Part.TextColor, Button, "Text color" + (allText ? " (" + Keyed(StyleKeys.Digits) + " · " + Keyed("0") + " default black)" : ""));
+                    Add(Part.TextColor, Button, "Text color" + (allText ? " (" + Keyed(StyleKeys.Digits) + " · " + Keyed("0") + " black)" : ""));
                     Divide();
                 }
                 // Number colors apply to glyphs when only text is targeted.
@@ -346,7 +391,8 @@ namespace hopperdraw
                 case Part.TextColor:
                 case Part.Stroke:
                 case Part.Fill:
-                    if (_open == item.Part) CloseFlyout(); else _open = item.Part;
+                    if (_open == item.Part) CloseFlyout();
+                    else { if (_open.HasValue) Flyout.Close(); _open = item.Part; } // a different flyout starts unscrolled
                     break;
                 case Part.Divider:
                     return;
@@ -379,7 +425,8 @@ namespace hopperdraw
         private void ShowFlyout(Item item)
         {
             var target = State.Target;
-            var layout = new FlyoutLayout(S, item.Part == Part.Preset ? 132 : 192);
+            float inner = Math.Min(item.Part == Part.Preset ? 132 : 192, Math.Max(24, Parent.ClientSize.Width / S - 2 * FlyoutLayout.Pad));
+            var layout = new FlyoutLayout(S, inner);
             switch (item.Part)
             {
                 case Part.Preset: BuildPresets(layout, target); break;
@@ -404,38 +451,40 @@ namespace hopperdraw
             finally { _modal = false; Modal?.Invoke(false); }
         }
 
-        // One colour section: the six swatches of the number keys, then the cell of the 0 key (the default
-        // colour, or no fill), then on the next row what has no key: None for a stroke, the inks for a fill
-        // (a hatch is drawn in the fill colour and wants a strong one), recent colours and Custom.
+        // Eleven matching inks/tints, with digits below the swatches. Zero aliases Black, or no fill.
+        // Hatches keep a separate row of strong inks; recent/custom colours never get a key.
         // keyed: the number keys pick these swatches here. selected: the uniform current colour may be ticked
         // (false for mixed values or a hidden stroke).
         private void ColorCells(FlyoutLayout layout, StyleTarget target, bool keep, bool fill, bool keyed, Action none, bool noneChecked,
             bool selected, int? current, Action<Color?> choose)
         {
             float s = S; var basis = target.Basis;
-            FlyoutCell Cell(string tip, bool check, Action click, Action<Graphics, RectangleF> draw, string key = null)
+            int columns = Math.Max(1, Math.Min(6, (int)((layout.Inner + FlyoutLayout.Gap) / 28)));
+            FlyoutCell Cell(string tip, bool check, Action click, Action<Graphics, RectangleF> draw, string digit = null, bool reserveLegend = false)
             {
-                var cell = layout.Add(24, 24);
-                cell.Tip = tip; cell.Checked = check; cell.Keep = keep; cell.Click = click; cell.Draw = draw; cell.Key = keyed ? key : null;
+                var cell = layout.Add(layout.Share(columns), reserveLegend ? 38 : 24);
+                cell.Tip = tip; cell.Checked = check; cell.Keep = keep; cell.Click = click; cell.Draw = draw;
+                cell.Key = keyed && digit != null ? Keyed(digit, fill) : null;
+                cell.Legend = reserveLegend ? digit ?? "" : null;
                 return cell;
             }
             void Plain(Color color, string tip) => Cell(tip, selected && current == color.ToArgb(), () => choose(color), (g, r) => Swatch(g, r, color, s));
-            var palette = fill ? AnnotationMenuBuilder.FillColors : AnnotationMenuBuilder.Colors;
-            var names = fill ? AnnotationMenuBuilder.FillNames : AnnotationMenuBuilder.ColorNames;
-            for (int i = 0; i < palette.Length; i++)
+            foreach (var entry in AnnotationPalette.Entries)
             {
-                var color = palette[i]; string digit = (i + 1).ToString(CultureInfo.InvariantCulture);
-                Cell(names[i], selected && current == color.ToArgb(), () => choose(color),
-                    (g, r) => { Swatch(g, r, color, s); if (keyed) Badge(g, r, color, digit); }, Keyed(digit, fill));
+                var color = fill ? entry.Tint : entry.Ink;
+                string digit = keyed ? entry.Key?.ToString(CultureInfo.InvariantCulture) : null;
+                var cell = Cell(fill ? entry.TintName : entry.Name, selected && current == color.ToArgb(), () => choose(color),
+                    (g, r) => Swatch(g, r, color, s), digit, keyed);
+                if (!fill && keyed && entry.Key == 1) cell.Key += " / " + Keyed("0");
             }
-            if (fill) Cell("None", noneChecked, none, (g, r) => { NoneSwatch(g, r, s); if (keyed) Badge(g, r, Color.White, "0"); }, Keyed("0", true));
-            else
+            if (none != null) Cell("None", noneChecked, none, (g, r) => NoneSwatch(g, r, s), fill && keyed ? "0" : null, keyed);
+            if (fill)
             {
-                Cell("Default black", selected && !current.HasValue, () => choose(null), (g, r) => AutoSwatch(g, r, basis, s, keyed ? "0" : "A"), Keyed("0"));
-                if (none != null) Cell("None", noneChecked, none, (g, r) => NoneSwatch(g, r, s));
+                layout.Heading("As ink (for hatches)");
+                foreach (var entry in AnnotationPalette.Entries.Take(6)) Plain(entry.Ink, entry.Name + " as ink");
             }
-            if (fill) for (int i = 0; i < AnnotationMenuBuilder.Colors.Length; i++) Plain(AnnotationMenuBuilder.Colors[i], AnnotationMenuBuilder.ColorNames[i]);
-            foreach (var recent in AnnotationMenuBuilder.Recent.Where(r => AnnotationMenuBuilder.Colors.Concat(AnnotationMenuBuilder.FillColors).All(c => c.ToArgb() != r.ToArgb())).ToArray())
+            layout.Heading("Recent · custom");
+            foreach (var recent in AnnotationMenuBuilder.Recent.Where(r => !AnnotationPalette.Contains(r)).ToArray())
                 Plain(recent, "Recent #" + recent.ToArgb().ToString("X8"));
             var start = current.HasValue ? Color.FromArgb(current.Value) : basis;
             Cell("Custom…", false, () => { var picked = PickColor?.Invoke(start); if (picked.HasValue) choose(picked.Value); }, (g, r) => CustomSwatch(g, r, s));
@@ -578,13 +627,6 @@ namespace hopperdraw
             using (var edge = new Pen(Color.FromArgb(Light(color) ? 110 : 50, 0, 0, 0)))
             { g.FillPath(brush, path); g.DrawPath(edge, path); }
         }
-        // The digit that picks this swatch, readable on any colour.
-        private void Badge(Graphics g, RectangleF r, Color on, string text)
-        {
-            using (var brush = new SolidBrush(Light(on) ? Color.FromArgb(150, 0, 0, 0) : Color.FromArgb(215, 255, 255, 255)))
-            using (var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                g.DrawString(text, UiFont(FontStyle.Bold, 9), brush, r, format);
-        }
         private static void NoneSwatch(Graphics g, RectangleF r, float s)
         {
             var b = RectangleF.Inflate(r, -3 * s, -3 * s);
@@ -596,14 +638,6 @@ namespace hopperdraw
                 var clip = g.Save(); g.SetClip(path, CombineMode.Intersect); g.DrawLine(slash, b.Left, b.Bottom, b.Right, b.Top); g.Restore(clip);
                 g.DrawPath(edge, path);
             }
-        }
-        // letter: "A" (automatic), or the digit that picks the default black where the digits apply.
-        private void AutoSwatch(Graphics g, RectangleF r, Color color, float s, string letter)
-        {
-            Swatch(g, r, color, s);
-            using (var brush = new SolidBrush(Light(color) ? Ink : Color.White))
-            using (var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                g.DrawString(letter, UiFont(FontStyle.Bold, 10), brush, r, format);
         }
         private static void CustomSwatch(Graphics g, RectangleF r, float s)
         {

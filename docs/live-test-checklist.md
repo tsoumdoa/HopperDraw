@@ -1,5 +1,14 @@
 ﻿# Live checks
 
+## PR 3: palette
+
+- In the stroke, text-colour and fill flyouts and context menus, check all eleven swatches in order: Black, Red, Magenta, Blue, Green, Orange, Yellow, Cyan, Purple, Grey, White. Fill tints must match their ink hues; check the six strong "As ink" hatch choices too.
+- On a pen and a native selection, try every digit 1–9 for stroke/text colour and Shift+1–9 for its fill tint. Grey and White have no key. Check 0 and 1 both set explicit #111111; Shift+0 clears fill. Open an old default-black annotation without editing and confirm its stored/default colour stays unchanged.
+- While typing text, Ctrl+1–9 changes the glyph colour, Ctrl+0 sets #111111, Ctrl+Shift+1–9 changes the box fill and Ctrl+Shift+0 clears it. Plain digits and Shift+digits must still type normally; Ctrl+Alt (AltGr) must not restyle text.
+- Confirm there is one Black ink swatch and no "Default black" choice. Digits sit below the colours, including on White and Yellow; Grey and White have no digit. Check unique, visible menu mnemonics with the full fill palette and recent colours.
+- Choose custom stroke, text and fill colours, then choose them from Recent; palette colours must not duplicate themselves in the flyout's Recent section. Reopen the flyout and check selected swatches, no-fill and recent/custom actions.
+- At 100%, 150%, 200% and 250% Windows scaling, resize GH to a narrow canvas and open stroke, text and fill flyouts. Check wrapping, legible digits, no overlapping swatches or clipped controls, panel placement inside the canvas, and Up/Down footer and wheel scrolling when the panel is taller than the canvas. Styling must keep canvas/editor focus and the text caret.
+
 ## PR-A: native objects
 
 - Place Hopper Draw (Params / Util), press D D, then use the strip or V/R/O/L/C/P/T keys to draw each tool; verify each new object is GH-selected.

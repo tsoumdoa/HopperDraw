@@ -85,7 +85,7 @@ namespace hopperdraw
         internal void Hatch(HatchPattern pattern) => Edit("Change hatch", StyleAttribute.Hatch, pattern, s =>
         {
             s.Hatch = pattern;
-            if (pattern != HatchPattern.None && !s.FillColor.HasValue) s.FillColor = AnnotationMenuBuilder.Colors[0];
+            if (pattern != HatchPattern.None && !s.FillColor.HasValue) s.FillColor = AnnotationPalette.Entries[0].Ink;
         }, true);
         internal void HatchScale(double scale) => Edit("Change hatch scale", StyleAttribute.HatchScale, scale, s => s.HatchScale = scale, true);
         internal void HatchBackground(Color? color)
@@ -139,15 +139,16 @@ namespace hopperdraw
             switch (key.Row)
             {
                 case StyleKeyRow.Number:
-                    if (i < 0 || i > StyleKeys.Colors) return null;
+                    var entry = AnnotationPalette.ForKey(i);
+                    if (entry == null) return null;
                     if (key.Fill)
                     {
                         if (fills.Length == 0) return null;
                         if (i == 0) { FillColor(null); return "Fill: none"; }
-                        FillColor(AnnotationMenuBuilder.FillColors[i - 1]); return "Fill: " + AnnotationMenuBuilder.FillNames[i - 1];
+                        FillColor(entry.Tint); return "Fill: " + entry.TintName;
                     }
-                    Color? color = i == 0 ? (Color?)null : AnnotationMenuBuilder.Colors[i - 1];
-                    string name = i == 0 ? "default black" : AnnotationMenuBuilder.ColorNames[i - 1];
+                    Color color = entry.Ink;
+                    string name = entry.Name;
                     if (text) { TextColor(color); return "Text color: " + name; }
                     StrokeColor(color); return "Color: " + name;
                 case StyleKeyRow.Bold: return Texts.Length == 0 ? null : Bold();

@@ -17,7 +17,7 @@ namespace hopperdraw
     // Canvas: number colors, Shift for fill. While typing: Ctrl+number and formatting chords.
     internal static class StyleKeys
     {
-        internal const int Colors = 6;
+        internal const int Colors = 9;
 
         internal static bool Match(Keys data, bool typing, out StyleKey key)
         {

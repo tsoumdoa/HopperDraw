@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -88,7 +88,7 @@ namespace hopperdraw
             // Only on an edit: loading keeps a stored "no fill" as it is.
             if (attribute == StyleAttribute.Hatch)
                 foreach (var shape in new DrawShape[] { geometry ? _geometry : null, text ? _text : null })
-                    if (shape != null && shape.Hatch != HatchPattern.None && !shape.FillColor.HasValue) shape.FillColor = AnnotationMenuBuilder.Colors[0];
+                    if (shape != null && shape.Hatch != HatchPattern.None && !shape.FillColor.HasValue) shape.FillColor = AnnotationPalette.Entries[0].Ink;
             // Choosing a stroke property means the next shape should show a stroke, even if
             // stroke-off was remembered earlier from a selection edit.
             if (geometry && (attribute == StyleAttribute.StrokeColor || attribute == StyleAttribute.Width || attribute == StyleAttribute.Dash))

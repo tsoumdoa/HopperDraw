@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -122,7 +122,7 @@ internal static class CurrentStyleTests
             var settings = new Settings(); var current = new CurrentStyle(settings);
             var shape = Object(Frame()); var target = new SelectionTarget(new[] { shape }, current);
             target.Hatch(HatchPattern.CrossHatch);
-            Program.Check(shape.Shape.FillColor.HasValue && current.GeometrySample().FillColor == AnnotationMenuBuilder.Colors[0], "remembered hatch lacks its own ink");
+            Program.Check(shape.Shape.FillColor.HasValue && current.GeometrySample().FillColor == AnnotationPalette.Entries[0].Ink, "remembered hatch lacks its own ink");
             int writes = settings.Writes;
             target.Cloud(48);
             Program.Check(shape.Shape.CloudSize == 48 && current.GeometrySample().CloudSize == 0 && settings.Writes == writes, "cloud remembered");
@@ -177,7 +177,7 @@ internal static class CurrentStyleTests
             var settings = new Settings(); var current = new CurrentStyle(settings);
             var target = new SelectionTarget(new[] { Object(Frame()) }, current);
             for (int i = 0; i < 6; i++) target.StrokeColor(Color.FromArgb(255, 11, 22, i));
-            target.FillColor(AnnotationMenuBuilder.FillColors[0]); target.StrokeColor(AnnotationMenuBuilder.Colors[0]);
+            target.FillColor(AnnotationPalette.Entries[0].Tint); target.StrokeColor(AnnotationPalette.Entries[0].Ink);
             var loaded = new CurrentStyle(settings);
             Program.Check(loaded.Recent.Count == 5 && loaded.Recent[0].ToArgb() == Color.FromArgb(255, 11, 22, 5).ToArgb(), "custom recents used another settings adapter or palette evicted them");
             target.HatchBackground(Color.Coral);
@@ -282,7 +282,7 @@ internal static class CurrentStyleTests
                     Program.Check(current.TextSample().Bold && current.TextSample().FillOpacity == .1, "menu formatting bypassed current style");
                     var target = new SelectionTarget(new[] { text }, current);
                     target.Run(new StyleKey(StyleKeyRow.Number, 3, false));
-                    Program.Check(current.GeometrySample().OverrideColor == AnnotationMenuBuilder.Colors[2], "key ink did not write through");
+                    Program.Check(current.GeometrySample().OverrideColor == AnnotationPalette.Entries[2].Ink, "key ink did not write through");
                     string before = Program.Fingerprint(text.Shape);
                     Item(menu.Items, "Reset style").PerformClick();
                     Program.Check(Program.Fingerprint(text.Shape) == before && !menu.Items.OfType<ToolStripMenuItem>().Any(i => i.Name == "Use selection style for drawing"), "reset or redundant copy menu wrong");
