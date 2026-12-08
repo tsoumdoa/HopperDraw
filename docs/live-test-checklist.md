@@ -10,9 +10,18 @@
 - Corners show matching diagonal resize cursors, text sides horizontal; line/curve vertices show a crosshair and body dragging keeps GH's move behavior. Box/text handles sit on the blue box; vertex-based line/curve/polyline handles remain on their editable vertices.
 - GH window/crossing selection, body movement, group selection and component/grip priority remain unchanged. Repeat with the strip closed and with no enabler (blue selection box, no edit handles), Behind wires and On top, and GH image capture/export.
 
+## PR 7: component entry and selection menus
+
+- Drag a fresh Hopper Draw from Params / Util onto an empty canvas and onto an existing document. After placement finishes, the strip opens and Rectangle starts (or the last-used tool resumes). Repeat with search placement. Confirm the placement click/release does not create an annotation, steal focus, or leave GH's placement interaction/cursor stuck.
+- Close the strip, save/reopen a file containing an enabler, paste one component, paste several objects containing enablers, merge a document, and undo/redo component additions/deletions. The strip must stay closed. Repeat legacy import: the automatically created enabler must not open tools. Remove the component or switch documents before the deferred placement callback runs: no tools may open in the wrong document.
+- Double-click the component with the strip closed and open; choose **Open drawing tools (D D)** from its context menu; repeat D D. All resume the remembered tool and preserve lock. Double-click must never invoke GH's default component editor/action. Also double-click the output labels (Count/Shapes/Text/Layers): GH may route that to the child parameter, so only the body/name opens the tools; note what happens. Check that the component tooltip describes all entry routes.
+- Disable/lock the clicked component, including while another enabler remains unlocked. Its menu entry is disabled and double-click does not open tools or GH's default action. Remove/disable the last enabler: all entry paths stay gated. On Mac the menu entry is disabled and double-click does not start drawing.
+- Right-click a rectangle, line, single text and mixed/multiple selections. Only direct actions appear: Edit text… for a single text; Behind wires, On top, Reset style. No Stroke/Fill/Text submenus or duplicate Edit text. Mnemonics must be visible and unique. Layer checks reflect the selection; changing layers uses one undo record. Edit text opens the intended text; Reset style changes the current style without changing selected annotations or adding undo.
+- With those submenus removed, verify stroke, fill and text formatting through the style bar/flyouts, including with the strip closed and a selection present. GH's grouping, duplicate, delete and copy/paste remain usable through their native routes.
+
 ## PR 3: palette
 
-- In the stroke, text-colour and fill flyouts and context menus, check all eleven swatches in order: Black, Red, Magenta, Blue, Green, Orange, Yellow, Cyan, Purple, Grey, White. Fill tints must match their ink hues; check the six strong "As ink" hatch choices too.
+- In the stroke, text-colour and fill flyouts, check all eleven swatches in order: Black, Red, Magenta, Blue, Green, Orange, Yellow, Cyan, Purple, Grey, White. Fill tints must match their ink hues; check the six strong "As ink" hatch choices too.
 - On a pen and a native selection, try every digit 1–9 for stroke/text colour and Shift+1–9 for its fill tint. Grey and White have no key. Check 0 and 1 both set explicit #111111; Shift+0 clears fill. Open an old default-black annotation without editing and confirm its stored/default colour stays unchanged.
 - While typing text, Ctrl+1–9 changes the glyph colour, Ctrl+0 sets #111111, Ctrl+Shift+1–9 changes the box fill and Ctrl+Shift+0 clears it. Plain digits and Shift+digits must still type normally; Ctrl+Alt (AltGr) must not restyle text.
 - Confirm there is one Black ink swatch and no "Default black" choice. Digits sit below the colours, including on White and Yellow; Grey and White have no digit. Check unique, visible menu mnemonics with the full fill palette and recent colours.
@@ -31,7 +40,7 @@
 ## Component gate and D D session
 
 - Without a Hopper Draw component (also with only disabled/locked ones), the strip is hidden and D D / V/R/O/C/L/P/T pass to GH/Rhino. Existing annotations display/select/move/group/copy/paste/delete/undo normally, with selection outlines but no edit handles or in-place text editor.
-- Place Hopper Draw (HD, Params / Util): no inputs/outputs, plugin-logo icon, D D message. D D opens the strip and starts Rectangle. One D or a held D must not open it; use the system double-click time. An intervening key, mouse action, focus loss or file drag breaks the gesture. Close and reopen: last-used tool is remembered in that canvas session.
+- Place Hopper Draw (Params / Util): no inputs, Count/Shapes/Text/Layers outputs, Hopper Draw body and D D message. Fresh placement opens the strip and starts Rectangle. Close it and check D D reopens. One D or a held D must not open it; use the system double-click time. An intervening key, mouse action, focus loss or file drag breaks the gesture. Close and reopen: last-used tool is remembered in that canvas session.
 - With an enabled component, a bare D is consumed while waiting for the second D. With the strip closed, digits and Shift+digits still restyle selected annotations (stroke/text and fill respectively).
 - Escape steps back exactly one level: flyout → draft → armed tool → Select → strip closed. One physical Escape must resolve only one level through duplicate Rhino/WinForms delivery, in either delivery order. Rapid distinct presses (under 250 ms apart) must each step back; a held key must not repeat. Repeat with an open style flyout over a draft and over text.
 - With a component present and the strip closed, selected native handles and text editing still work. Add several enablers: any unlocked one enables; extras show a one-is-enough remark. Delete/disable the last one while drawing/dragging/editing: draft cancels, text commits, handles and strip disappear, style flyouts close, and subsequent keys are native. Re-enable/undo/redo: gate follows, strip stays closed.
@@ -40,7 +49,8 @@
 - On Mac the component exists with a drawing-unavailable remark; native objects still display and support GH operations.
 - GH body move/nudge/Delete/group/copy/paste should work alone and mixed with components. A selected GH group alone must not become a style target.
 - Drag frame/curve/polyline/line handles and text-width handles; Shift snaps; Escape/focus loss rolls back. Undo/redo should never restore old pre-move positions or expire solutions.
-- Style mixed selections through the bar, keys and context menu; verify one undo record, preserved per-shape values and no-op suppression. Try all ten hatches, cloud edges and text fill/border.
+- Style mixed selections through the bar and keys; change layers through the context menu. Verify one undo record, preserved per-shape values and no-op suppression. Try all ten hatches, cloud edges and text fill/border in the bar.
+- Select a hatched closed shape: right-click → Hatch scale and Hatch background change it (no dock control yet); without a hatch they are absent.
 - Double-click text outlines; use Edit text for borderless Behind wires text; commit with Esc, Ctrl+Enter and click outside, blank placement, blank existing text deletion and undo.
 - Confirm old format-1 component annotations convert automatically to Behind wires native objects, with styles, positions, order and GH groups kept. Save/reopen to keep the conversion. Confirm future payload placeholders survive save and cannot move. Repeat native operations on Mac; drawing is explicitly unavailable.
 
@@ -57,7 +67,7 @@
 
 ## PR-C: tool strip and one-shot tools
 
-- Place Hopper Draw and press D D to open the strip on empty/populated documents. Click each icon; canvas focus must stay put. Close/reopen with Escape / D D, restart GH, and check DPI scaling and canvas resize.
+- Place Hopper Draw to open the strip on empty/populated documents. Click each icon; canvas focus must stay put. Close/reopen with Escape / D D, restart GH, and check DPI scaling and canvas resize.
 - With the strip open, V/R/O/C/L/P/T switch tools from Select. Hold a key: no lock change or repeated action. Press the current key again: lock toggles. Draw each tool unlocked and locked; only unlocked tools return to Select, with one new GH-selected object.
 - Line: first drag creates one segment; click-click-click then Enter creates an open polyline; endpoint click finishes; first-point click closes. Repeat double-click finish at zoom 25% and 200%; exactly one shape, no extra vertex/search, selection only after mouse-up.
 - Double-click on empty canvas in Select opens GH search. With an armed tool and 0/1 points it is consumed and keeps the tool; with 2+ Line (Sharp/Round) points it accepts once, with no extra vertex or search. Check the first click adding point 2, clicking the last point, and double-clicking within the drag threshold at zoom 25% and 200%.
@@ -93,8 +103,8 @@ the Rhino runtime is available; standalone tests skip those checks explicitly.
 
 ## PR 2: current style
 
-- Starting from Reset style, new geometric strokes use M = 4 canvas units; S/M/L/XL are 2/4/8/16 in the bar and context-menu Thickness list. Open an older GH/GHX and confirm existing widths and styles are unchanged.
-- Draw a rectangle, restyle it with the bar, then draw again. Repeat with a number key and context menu; each chosen attribute carries forward and unrelated attributes stay at their current values. Merely selecting an older shape changes no drawing style.
+- Starting from Reset style, new geometric strokes use M = 4 canvas units; S/M/L/XL are 2/4/8/16 in the bar. Open an older GH/GHX and confirm existing widths and styles are unchanged.
+- Draw a rectangle, restyle it with the bar, then draw again. Repeat with a number key; each chosen attribute carries forward and unrelated attributes stay at their current values. Merely selecting an older shape changes no drawing style.
 - Repeat on mixed selections, open lines, hidden strokes and text boxes. Fill reaches eligible shapes only; changing widths does not copy other selected properties or reveal the remembered text border. Each selection edit creates exactly one document undo record; undo/redo affects that selection and leaves current style intact.
 - Change geometric ink, then place text; change text glyph ink (including while editing an existing text), then draw geometry. Ink is shared; text size/preset/bold/italic and box border/fill stay specific to text. Border colour stays independent of glyph ink. Placement position and wrap width are never remembered.
 - Add a cloud to a selected shape, change another attribute, then draw a rectangle: it starts straight. Choose Cloud (C), change its arc size, and draw repeatedly with lock: Cloud retains the arc size. Switch to Rectangle: it starts straight.

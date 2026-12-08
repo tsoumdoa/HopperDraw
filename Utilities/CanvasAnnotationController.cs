@@ -561,6 +561,13 @@ namespace hopperdraw
         }
         internal static void Detach(GH_Canvas canvas) { if (Controllers.TryGetValue(canvas, out var controller)) controller.Dispose(); }
         internal static int Count => Controllers.Count;
+        internal static bool OpenFromComponent(GH_Canvas canvas, HopperDrawComponent component)
+        {
+            if (canvas == null || canvas.IsDisposed || component.Locked ||
+                !ReferenceEquals(component.OnPingDocument(), canvas.Document) || !DrawingGate.CanEdit(canvas.Document)) return false;
+            var controller = Attach(canvas);
+            return controller != null && controller.Session.Activation.Activate(controller.Session.Eligible, controller.Session.SetTool);
+        }
         internal static void EditNative(GH_Canvas canvas, NativeShapeObject obj)
         {
             var controller=Attach(canvas);

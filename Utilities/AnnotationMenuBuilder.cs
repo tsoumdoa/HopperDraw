@@ -96,18 +96,6 @@ namespace hopperdraw
             if (!color.HasValue || AnnotationPalette.Contains(color.Value)) return;
             (current ?? CurrentStyle.Shared).Remember(color.Value);
         }
-        private static void Cloud(ToolStripItemCollection items, StyleTarget target)
-        {
-            var menu = Sub(items, "Revision cloud");
-            var eligible = target.CloudShapes;
-            menu.Enabled = eligible.Length > 0; menu.ToolTipText = "Applies to closed shapes and text boxes.";
-            bool same = StyleTarget.Uniform(eligible, s => s.CloudSize, out double current);
-            for (int i=0;i<StyleTarget.Clouds.Length;i++)
-            {
-                double value = StyleTarget.Clouds[i];
-                Item(menu.DropDownItems, StyleTarget.CloudNames[i], () => target.Cloud(value), true, same && current == value);
-            }
-        }
         // fill: the soft fills first, then the inks (a hatch is drawn in the fill colour and wants a strong one).
         private static void Palette(ToolStripItemCollection items, Color? color, bool uniform, Action<Color?> choose, bool none, bool fill = false)
         {
@@ -132,85 +120,31 @@ namespace hopperdraw
                 using (var dialog = new ColorDialog { Color = color ?? Color.Black, FullOpen = true }) if (dialog.ShowDialog() == DialogResult.OK) choose(dialog.Color);
             });
         }
-        private static void Fill(ToolStripItemCollection items, StyleTarget target, bool enabled, string hint)
+        // Hatch scale and background have no dock control yet; keep them reachable here.
+        private static void HatchOptions(ToolStripItemCollection items, StyleTarget target)
         {
+            // Same set the StyleTarget setters write, so a check mark means every affected shape matches.
             var eligible = target.FillShapes;
-            var fill = Sub(items, "Fill"); fill.Enabled = enabled; fill.ToolTipText = hint;
             bool Same<T>(Func<DrawShape, T> get) => eligible.Length > 0 && eligible.Select(get).Distinct().Count() == 1;
-            Color? color = eligible.FirstOrDefault()?.FillColor;
-            Palette(fill.DropDownItems, color, Same(l => l.FillColor?.ToArgb()), target.FillColor, true, true);
-            var opacity = Sub(fill.DropDownItems, "Opacity");
-            foreach (double value in new[] { .1, .25, .5, .75, 1 }) Item(opacity.DropDownItems, (value * 100).ToString("0") + "%",
-                () => target.FillOpacity(value), true, Same(l => l.FillOpacity) && eligible[0].FillOpacity == value);
-            var hatch = Sub(fill.DropDownItems, "Hatch");
-            foreach (HatchPattern value in Enum.GetValues(typeof(HatchPattern)))
-            {
-                var bitmap = Cached("h:" + (int)value, () =>
-                {
-                    var b = new Bitmap(48, 24);
-                    using (var g = Graphics.FromImage(b))
-                    {
-                        g.Clear(Color.White);
-                        var shape = new FrameShape(new Rhino.Geometry.Point3d(0, 0, 0), new Rhino.Geometry.Point3d(48, 0, 0),
-                            new Rhino.Geometry.Point3d(48, 24, 0), new Rhino.Geometry.Point3d(0, 24, 0))
-                        {
-                            FillColor = Color.Black,
-                            Hatch = value,
-                            StrokeVisible = false,
-                            HatchScale = .75
-                        };
-                        using (var path = AnnotationGeometry.Boundary(shape)) HatchRenderer.Paint(g, shape, path);
-                    }
-                    return b;
-                });
-                Item(hatch.DropDownItems, value.ToString(), () => target.Hatch(value), true, Same(l => l.Hatch) && eligible[0].Hatch == value, bitmap);
-            }
-            var scale = Sub(fill.DropDownItems, "Hatch scale");
+            var scale = Sub(items, "Hatch scale"); scale.Enabled = eligible.Length > 0;
             foreach (double value in new[] { .5, 1, 2, 4 }) Item(scale.DropDownItems, value.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "x",
                 () => target.HatchScale(value), true, Same(l => l.HatchScale) && eligible[0].HatchScale == value);
-            var background = Sub(fill.DropDownItems, "Hatch background");
+            var background = Sub(items, "Hatch background"); background.Enabled = eligible.Length > 0;
             Item(background.DropDownItems, "Light grey", () => target.HatchBackground(Color.LightGray),
                 true, Same(l => l.HatchBackground?.ToArgb()) && eligible[0].HatchBackground?.ToArgb() == Color.LightGray.ToArgb(),
                 Preview(Color.LightGray, 1, DashStyle.Solid, true));
             Palette(background.DropDownItems, eligible.FirstOrDefault()?.HatchBackground, Same(l => l.HatchBackground?.ToArgb()),
                 target.HatchBackground, true, true);
         }
-        private static void TextMenu(ToolStripItemCollection items, StyleTarget target, Action edit = null)
-        {
-            var texts = target.Texts;
-            var menu = Sub(items, "Text"); menu.Enabled = texts.Length > 0;
-            bool Same<T>(Func<TextShape, T> get) => texts.Length > 0 && texts.Select(get).Distinct().Count() == 1;
-            var style = Sub(menu.DropDownItems, "Style");
-            foreach (TextStylePreset value in Enum.GetValues(typeof(TextStylePreset)))
-                Item(style.DropDownItems, value.ToString(), () => target.Preset(value), true, Same(t => t.StylePreset) && texts[0].StylePreset == value);
-            var size = Sub(menu.DropDownItems, "Size");
-            foreach (double value in new[] { .5, .75, 1, 1.5, 2, 3, 4 })
-                Item(size.DropDownItems, value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "x", () => target.Size(value), true, Same(t => t.SizeMultiplier) && texts[0].SizeMultiplier == value);
-            bool bold = Same(t => t.Bold) && texts[0].Bold, italic = Same(t => t.Italic) && texts[0].Italic;
-            Item(menu.DropDownItems, "Bold", target.ToggleBold, true, bold);
-            Item(menu.DropDownItems, "Italic", target.ToggleItalic, true, italic);
-            var color = Sub(menu.DropDownItems, "Color");
-            Action<Color?> choose = target.TextColor;
-            Palette(color.DropDownItems, texts.FirstOrDefault()?.TextColorOverride, Same(t => t.TextColorOverride?.ToArgb()), choose, false);
-            if (edit != null) Item(menu.DropDownItems, "Edit text…", edit, texts.Length == 1);
-        }
         internal static void Selection(ToolStripItemCollection items, NativeShapeObject[] selected, DrawingSession session)
         {
             var target = new SelectionTarget(selected, session.CurrentStyle); var leaves = target.Shapes;
-            var texts = target.Texts;
-            if (texts.Length > 0) TextMenu(items, target);
-            var stroke = Sub(items, "Stroke");
-            bool sameColor = StyleTarget.Uniform(leaves, l => l.OverrideColor, out Color? color);
-            bool sameWidth = StyleTarget.Uniform(leaves, l => l.ThicknessMultiplier, out float width);
-            bool sameDash = StyleTarget.Uniform(leaves, l => l.LineType, out DashStyle dash);
-            Styles(stroke.DropDownItems, color, sameColor, sameWidth ? width : (float?)null, sameDash ? dash : (DashStyle?)null,
-                target.StrokeColor, target.StrokeWidth, target.StrokeDash);
-            Cloud(stroke.DropDownItems, target);
-            Item(stroke.DropDownItems, "None", target.StrokeNone);
-            Fill(items, target, target.FillShapes.Length > 0, "Close the shape to fill it.");
-            Item(items, "Reset style", target.ResetStyle);
+            if (selected.Length == 1 && selected[0].Shape is TextShape text)
+                Item(items, "Edit text…", () => session.EditText(text));
             Item(items, "Behind wires", () => AnnotationCommands.Layer(selected, false), leaves.Length > 0, selected.All(o => !o.OnTop));
             Item(items, "On top", () => AnnotationCommands.Layer(selected, true), leaves.Length > 0, selected.All(o => o.OnTop));
+            if (target.FillShapes.Any(l => l.Hatch != HatchPattern.None)) HatchOptions(items, target);
+            Item(items, "Reset style", target.ResetStyle);
             AnnotationMenuKeys.Apply(items);
         }
 

@@ -76,6 +76,11 @@ namespace hopperdraw
         internal void Remember(int tool) { if (tool >= 0) LastTool = tool; }
         internal void ResetGesture() { _lastD = null; }
         internal void Close() { Open = false; ResetGesture(); }
+        internal bool Activate(bool enabled, Action<int> change)
+        {
+            if (!enabled) return false;
+            ResetGesture(); Open = true; change(LastTool); return true;
+        }
         // Called only for fresh physical presses by CanvasDrawingShortcut.
         internal bool Route(Keys data, bool enabled, int tick, int doubleClickTime, Action<int> change, Action<int> activate = null)
         {
@@ -84,7 +89,7 @@ namespace hopperdraw
             {
                 bool twice = _lastD.HasValue && unchecked((uint)(tick - _lastD.Value)) <= (uint)doubleClickTime;
                 _lastD = twice ? (int?)null : tick;
-                if (twice) { Open = true; (activate ?? change)(LastTool); }
+                if (twice) Activate(enabled, activate ?? change);
                 return true;
             }
             ResetGesture();

@@ -9,11 +9,17 @@ Canvas annotations for Grasshopper in Rhino 8. Version 0.4.4-beta.
 
 ## Start drawing
 
-Place the **Hopper Draw** component (Params / Util), then press **D D** on the
-canvas to open the tool strip and start drawing (Rectangle by default):
+Place the **Hopper Draw** component (Params / Util) to open the tool strip and
+start drawing (Rectangle by default). Reopen it by double-clicking the component,
+choosing **Open drawing tools (D D)** from its context menu, or pressing **D D**
+on the canvas:
 Select (V), Rectangle (R), Ellipse (O), Cloud (C), Line (L), Pen (P), Text (T), and lock.
 Each tool button shows its shortcut letter in the bottom-right corner.
-D D resumes the last-used tool in this canvas session. Escape steps back one level:
+Each entry resumes the last-used tool in this canvas session. Automatic opening
+is for fresh placement only: opening files, pasting (one or many components),
+merging and undo/redo do not open it automatically. Entry requires an unlocked Hopper
+Draw component in the current document on Windows; a locked component cannot
+open tools even when another component enables drawing. Escape steps back one level:
 flyout → draft → armed tool → Select → strip closed. With an enabled component,
 a bare D is consumed while waiting for the second D.
 
@@ -75,7 +81,11 @@ scroll when needed. Inline S/M/L/XL chips set stroke widths to 2/4/8/16 units;
 text size chips set 16/28/48/72 units, alongside Bold, Italic and box border/fill.
 The layer chip switches selected annotations or the next shape between Behind
 wires and On top. A dot marks the locked tool. Hints stay above the dock while
-a draft is in progress.
+a draft is in progress. Selected GH groups are not expanded into style targets.
+
+The selection context menu contains only actions: **Edit text…** for a single
+text, **Behind wires**, **On top**, hatch scale/background when a hatch is
+selected, and **Reset style**. Stroke, fill and text formatting live in the dock.
 
 Style changes also update the current style for the next shape, persisted per
 user across sessions. Selecting an older annotation does not change it. Ink is
