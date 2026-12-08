@@ -16,7 +16,7 @@ namespace hopperdraw
         internal static readonly string[] WidthNames = { "S", "M", "L", "XL" };
         internal readonly CurrentStyle Current;
         protected StyleTarget(CurrentStyle current) { Current = current ?? CurrentStyle.Shared; }
-        internal void ResetStyle() => Current.Reset();
+        internal virtual void ResetStyle() => Current.Reset();
         internal static readonly double[] Sizes = { .5, .75, 1, 1.5, 2, 3, 4 };
         internal static readonly double[] Opacities = { .1, .25, .5, .75, 1 };
         internal static readonly double[] Clouds = { 0, 24, 48, 96 };
@@ -68,11 +68,25 @@ namespace hopperdraw
         internal void StrokeNone() => Edit("Change stroke visibility", StyleAttribute.StrokeVisible, false, s => s.StrokeVisible = false);
         internal void StrokeWidth(float width) => Stroke("Change thickness", StyleAttribute.Width, width, s => s.ThicknessMultiplier = width);
         internal void StrokeDash(DashStyle dash) => Stroke("Change line type", StyleAttribute.Dash, dash, s => s.LineType = dash);
+        internal virtual bool LineEdges => Shapes.Length > 0 && Shapes.All(s => s is LineShape || s is PolylineShape p && !p.Closed || s is CurveShape c && !c.Closed);
+        internal virtual bool? Round => LineEdges && Uniform(Shapes,s=>s is CurveShape,out bool round) ? (bool?)round : null;
+        internal virtual void SetRound(bool round) { }
+        internal static DrawShape WithRound(DrawShape shape, bool round)
+        {
+            if (!(shape is LineShape || shape is PolylineShape || shape is CurveShape)) return shape;
+            if (round == (shape is CurveShape)) return shape;
+            var points=shape is CurveShape c ? c.Points.ToList() : shape is PolylineShape p ? p.Points.ToList() : new System.Collections.Generic.List<Rhino.Geometry.Point3d> { ((LineShape)shape).Start, ((LineShape)shape).End };
+            bool closed=shape is PolylineShape poly && poly.Closed || shape is CurveShape curve && curve.Closed;
+            DrawShape result=round ? (DrawShape)new CurveShape(points,closed) : points.Count==2 && !closed ? (DrawShape)new LineShape(points[0],points[1]) : new PolylineShape(points,closed);
+            shape.CopyStyleTo(result); shape.CopyArchiveStateTo(result); result.Id=shape.Id; result.PersistentId=shape.PersistentId;
+            return result;
+        }
         internal void Cloud(double size)
         {
             var eligible = CloudShapes;
             if (eligible.Length == 0) return;
             bool reveal = size > 0 && eligible.All(s => !s.StrokeVisible);
+            if (size > 0) Current.RememberCloud(size);
             Apply("Change revision cloud", s => { s.CloudSize = size; if (reveal) s.StrokeVisible = true; }, cloud: true);
         }
         internal void FillColor(Color? color)
@@ -180,14 +194,19 @@ namespace hopperdraw
         internal DrawingSession Owner => _owner;
         private readonly bool _text;
         internal PenTarget(DrawingSession owner, bool? text = null) : base(owner.CurrentStyle) { _owner = owner; _text = text ?? owner.DrawMode == 5; }
+        internal override bool LineEdges => _owner.DrawMode==0 && !_text;
+        internal override bool? Round => LineEdges ? (bool?)_owner.RoundLine : null;
+        internal override void SetRound(bool round) { if(LineEdges) { _owner.RoundLine=round; _owner.Redraw(); } }
         internal override bool? OnTop => _owner.OnTop;
         internal override void ToggleLayer() { _owner.OnTop = !_owner.OnTop; _owner.Redraw(); }
+        // The pen also drops its one-shape edge override, so the next cloud uses the reset default arc.
+        internal override void ResetStyle() { _owner.ResetPen(); _owner.Redraw(); }
         private DrawShape Sample()
 
         {
             DrawShape sample = _text ? (DrawShape)Current.TextSample() : Current.GeometrySample();
-            sample.CloudSize = _owner.PendingCloud;
-            if (_owner.PendingCloudStroke) sample.StrokeVisible = true;
+            sample.CloudSize = _owner.DrawMode==7 && !_owner.PendingCloudEdited ? Current.LastCloudSize : _owner.PendingCloud;
+            if (_owner.CloudStroke) sample.StrokeVisible = true;
             return sample;
         }
         internal override Color Basis => _owner.BorderColor;
@@ -199,7 +218,7 @@ namespace hopperdraw
             var sample = Sample();
             bool visible = sample.StrokeVisible; int? fillColor = sample.FillColor?.ToArgb();
             change(sample);
-            if (cloud) { _owner.PendingCloud = sample.CloudSize; _owner.PendingCloudStroke = sample.CloudSize > 0 && sample.StrokeVisible; }
+            if (cloud) { _owner.PendingCloudEdited = true; _owner.PendingCloud = sample.CloudSize; _owner.PendingCloudStroke = sample.CloudSize > 0 && sample.StrokeVisible; }
             // This is the pen itself, so its local reveal/hatch-ink effects belong to current style.
             // Selection and editor targets never copy these incidental changes into another pen.
             if (!cloud && visible != sample.StrokeVisible)
@@ -219,6 +238,8 @@ namespace hopperdraw
     {
         private readonly NativeShapeObject[] _objects;
         internal SelectionTarget(IEnumerable<NativeShapeObject> objects, CurrentStyle current = null) : base(current) { _objects = objects.Where(o => !o.IsOpaque).ToArray(); }
+        internal override void SetRound(bool round)
+        { if(LineEdges) AnnotationCommands.Replace(_objects,"Change line edges",s=>WithRound(s,round)); }
         internal override bool? OnTop => _objects.Length > 0 && _objects.All(o => o.OnTop == _objects[0].OnTop) ? (bool?)_objects[0].OnTop : null;
         internal override void ToggleLayer() => AnnotationCommands.Layer(_objects, OnTop != true);
         internal override Color Basis => Color.Black;

@@ -27,18 +27,23 @@ namespace hopperdraw
         internal float CanvasScale => 1 / Math.Max(.01f, Canvas.Viewport.Zoom);
         internal readonly CurrentStyle CurrentStyle;
         internal TextShape TextPen { get { var text = new TextShape(); ApplyPen(text); return text; } }
-        // Cloud is a one-shape edge choice, never part of the remembered style.
+        // Line edges belong to the Line tool. Cloud arc memory is separate from general style.
+        internal bool RoundLine;
+        internal int GeometryMode => DrawMode == 0 && RoundLine ? 3 : DrawMode;
         internal double PendingCloud;
+        internal bool PendingCloudEdited;
         internal bool PendingCloudStroke;
         internal SmoothingLevel Smoothing = SmoothingLevel.Medium;
         internal void Redraw() { Controller.FeedbackChanged(); Canvas.Invalidate(); }
         internal void ApplyPen(DrawShape shape)
         {
             CurrentStyle.Apply(shape);
-            if (shape.SupportsCloud) { shape.CloudSize = PendingCloud; if (PendingCloudStroke) shape.StrokeVisible = true; }
+            if (shape.SupportsCloud) { shape.CloudSize = DrawMode == 7 && !PendingCloudEdited ? CurrentStyle.LastCloudSize : PendingCloud; if (CloudStroke) shape.StrokeVisible = true; }
         }
-        internal void ResetPen() { PendingCloud = 0; PendingCloudStroke = false; CurrentStyle.Reset(); }
-        internal void ExitDrawing() { PendingCloud = 0; PendingCloudStroke = false; Draft.Cancel(); DrawMode=-1; Controller.ResetCursor(); Redraw(); }
+        // A cloud is its outline: the Cloud tool always draws one, even when stroke-off is remembered.
+        internal bool CloudStroke => PendingCloudStroke || DrawMode == 7 && !PendingCloudEdited;
+        internal void ResetPen() { PendingCloud = 0; PendingCloudStroke = false; PendingCloudEdited = false; CurrentStyle.Reset(); }
+        internal void ExitDrawing() { PendingCloud = 0; PendingCloudStroke = false; PendingCloudEdited = false; Draft.Cancel(); DrawMode=-1; Controller.ResetCursor(); Redraw(); }
         internal void SetTool(int mode) => ChangeTool(mode, true);
         // D D restores the tools row without changing the current selection's style target.
         internal void RestoreTool(int mode) => ChangeTool(mode, false);
@@ -50,7 +55,7 @@ namespace hopperdraw
             // Choosing a drawing tool starts the next shape; leaving a finished locked tool
             // armed keeps its newly selected annotation as the style target until the next gesture.
             if(mode>=0 && explicitPick) DeselectAnnotations();
-            PendingCloud = 0; PendingCloudStroke = false; DrawMode=mode; Redraw();
+            PendingCloud = 0; PendingCloudStroke = false; PendingCloudEdited = false; DrawMode=mode; Redraw();
         }
         private void DeselectAnnotations()
         {
@@ -65,7 +70,7 @@ namespace hopperdraw
         }
         internal void ToolKey(int mode) { if(mode>=0 && DrawMode==mode) ToggleLock(); else SetTool(mode); }
         internal void ToggleLock() { Locked=!Locked; Redraw(); }
-        internal void Finished() { PendingCloud = 0; PendingCloudStroke = false; if(!Locked) ExitDrawing(); else Redraw(); }
+        internal void Finished() { PendingCloud = 0; PendingCloudStroke = false; PendingCloudEdited = false; if(!Locked) ExitDrawing(); else Redraw(); }
         internal void EditText(TextShape text) => Controller.BeginText(this, text, false);
         internal void EndDraft(FinishDisposition disposition)
         {

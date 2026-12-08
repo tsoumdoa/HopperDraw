@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
@@ -108,7 +108,7 @@ internal static class GuardrailTests
                     Program.Check(!(shape is PolylineShape poly && poly.Closed) && !(shape is CurveShape curve && curve.Closed),"ending closed an open line");
                 }
             }
-            foreach(int mode in new[]{0,2,4,5,6})
+            foreach(int mode in new[]{0,2,4,5,6,7})
             {
                 var draft=new AnnotationDraft();
                 draft.Down(mode,new Point3d(10,10,0),new Point(10,10),1,false,1);
@@ -118,7 +118,7 @@ internal static class GuardrailTests
             using(var canvas=new GH_Canvas())
             {
                 var controller=CanvasAnnotationController.Attach(canvas); var session=controller.Session;
-                foreach(int next in new[]{-1,2,3,4,5,6})
+                foreach(int next in new[]{-1,2,7,4,5,6})
                 {
                     session.SetTool(0);
                     session.Draft.Down(0,new Point3d(10,10,0),Point.Empty,1,false,1);
@@ -140,7 +140,7 @@ internal static class GuardrailTests
                 var controller=CanvasAnnotationController.Attach(canvas); var session=controller.Session;
                 GH_CanvasMouseEvent Mouse(int x,int y,int clicks=1,MouseButtons button=MouseButtons.Left)=>
                     new GH_CanvasMouseEvent(canvas.Viewport,new MouseEventArgs(button,clicks,x,y,0));
-                foreach(int mode in new[]{0,2,3,4,6})
+                foreach(int mode in new[]{0,2,7,4,6})
                 foreach(int count in new[]{0,1})
                 {
                     session.SetTool(mode);
@@ -154,7 +154,7 @@ internal static class GuardrailTests
                 }
                 foreach(int mode in new[]{0,3})
                 {
-                    session.SetTool(mode);
+                    session.SetTool(0); session.RoundLine=mode==3;
                     // The first click of a double-click places its final vertex. The second must add none.
                     session.Draft.Down(mode,new Point3d(20,20,0),new Point(20,20),1,false,1);
                     var first=Mouse(80,20); var a=new AnnotationInteraction(controller,canvas,first); canvas.ActiveInteraction=a;

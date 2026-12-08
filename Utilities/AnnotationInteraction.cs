@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
@@ -38,7 +38,7 @@ namespace hopperdraw
             if(!Context && _object==null && e.Clicks<2)
             {
                 _session.BeginDraft();
-                _pendingShape=_session.Draft.Down(_session.DrawMode,P(e.CanvasLocation),e.ControlLocation,e.Clicks,Shift,_session.CanvasScale,_session.Smoothing);
+                _pendingShape=_session.Draft.Down(_session.GeometryMode,P(e.CanvasLocation),e.ControlLocation,e.Clicks,Shift,_session.CanvasScale,_session.Smoothing);
             }
             return GH_ObjectResponse.Handled;
         }
@@ -102,7 +102,7 @@ namespace hopperdraw
             _doubleClick=true;
             if(!_done && !Context && _object==null)
             {
-                if(_pendingShape==null && (_session.DrawMode==0 || _session.DrawMode==3)) _pendingShape=_session.Draft.Finish(_session.DrawMode,false);
+                if(_pendingShape==null && _session.DrawMode==0) _pendingShape=_session.Draft.Finish(_session.GeometryMode,false);
             }
             return GH_ObjectResponse.Handled;
         }
@@ -132,7 +132,7 @@ namespace hopperdraw
             }
             else
             {
-                var completed=_pendingShape ?? (_doubleClick ? null : _session.Draft.Up(_session.DrawMode,P(e.CanvasLocation),e.ControlLocation,Shift,SystemInformation.DragSize,_session.CanvasScale));
+                var completed=_pendingShape ?? (_doubleClick ? null : _session.Draft.Up(_session.GeometryMode,P(e.CanvasLocation),e.ControlLocation,Shift,SystemInformation.DragSize,_session.CanvasScale));
                 var placement=_session.Draft.TakePlacement();
                 if(placement!=null) { var text=new TextShape(); _session.ApplyPen(text); placement.Fit(text); _controller.PlaceTextAfterRelease(_session,text); }
                 else
@@ -146,9 +146,9 @@ namespace hopperdraw
         internal DrawShape TakeDraft()
         {
             if(!IsDrawing) { Cancel(); return null; }
-            if(_done) return _session.Draft.End(_session.DrawMode);
+            if(_done) return _session.Draft.End(_session.GeometryMode);
             _done=true; StopPan();
-            var shape=_pendingShape ?? _session.Draft.End(_session.DrawMode);
+            var shape=_pendingShape ?? _session.Draft.End(_session.GeometryMode);
             _pendingShape=null; return shape;
         }
         internal void Cancel(bool restore = true)

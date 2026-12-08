@@ -57,6 +57,12 @@ namespace hopperdraw
         {
             PaintPanel(e.Graphics);
             using(var edge=new Pen(Edge)) e.Graphics.DrawLine(edge,8*S,0,Width-8*S,0);
+            using(var separator=new Pen(Edge))
+                foreach(int after in new[]{0,3,5,6})
+                {
+                    var a=Cell(after); var b=Cell(after+1); float x=(a.Right+b.Left)/2;
+                    e.Graphics.DrawLine(separator,x,11*S,x,29*S);
+                }
             for(int i=0;i<=Modes.Length;i++)
             {
                 var box=Cell(i); bool selected=i==Modes.Length ? _session.Locked : _session.DrawMode==Modes[i];

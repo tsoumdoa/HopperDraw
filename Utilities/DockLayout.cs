@@ -20,8 +20,10 @@ namespace hopperdraw
         // Centre a fixed set of cells, with uniform compression on narrow canvases.
         internal static RectangleF ToolCell(int index, int count, float width, float scale)
         {
-            float step = Math.Min(38 * scale, width / count), left = (width - step * count) / 2;
-            return new RectangleF(left + index * step + scale, 4 * scale, Math.Max(0, step - 2 * scale), 34 * scale);
+            float unit=Math.Min(scale,width/(count*38+24)),step=38*unit;
+            float left=(width-(count*38+24)*unit)/2;
+            int gaps=(index>0?1:0)+(index>3?1:0)+(index>5?1:0)+(index>6?1:0);
+            return new RectangleF(left+index*step+gaps*6*unit+unit,4*scale,Math.Max(0,step-2*unit),34*scale);
         }
         internal static RectangleF LockDot(RectangleF cell, float scale)
         {

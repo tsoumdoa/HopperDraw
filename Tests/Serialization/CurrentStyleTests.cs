@@ -125,7 +125,7 @@ internal static class CurrentStyleTests
             Program.Check(shape.Shape.FillColor.HasValue && current.GeometrySample().FillColor == AnnotationPalette.Entries[0].Ink, "remembered hatch lacks its own ink");
             int writes = settings.Writes;
             target.Cloud(48);
-            Program.Check(shape.Shape.CloudSize == 48 && current.GeometrySample().CloudSize == 0 && settings.Writes == writes, "cloud remembered");
+            Program.Check(shape.Shape.CloudSize == 48 && current.GeometrySample().CloudSize == 0 && settings.Writes > writes && current.LastCloudSize == 48, "cloud arc not remembered separately");
             target.StrokeWidth(.25f);
             Program.Check(shape.Shape.CloudSize == 48 && current.GeometrySample().CloudSize == 0, "width copied or cleared selected cloud");
             var newShape = Frame(); newShape.CloudSize = 96; current.Apply(newShape);
@@ -169,7 +169,7 @@ internal static class CurrentStyleTests
             current.Remember(Color.FromArgb(255, 10, 20, 4));
             var loaded = new CurrentStyle(settings); Same(current, loaded);
             Program.Check(loaded.Recent.Count == 5 && loaded.Recent.Select(c => c.ToArgb()).SequenceEqual(current.Recent.Select(c => c.ToArgb())), "recent MRU/order/limit changed");
-            Program.Check(settings.Flushes > 0 && settings.Values.Keys.All(k => !k.Contains("Cloud") && !k.Contains("Anchor") && !k.Contains("BoxWidth")), "missing persistent flush or excluded geometry saved");
+            Program.Check(settings.Flushes > 0 && settings.Values.Keys.All(k => (!k.Contains("Cloud") || k.EndsWith("CloudArc")) && !k.Contains("Anchor") && !k.Contains("BoxWidth")), "missing persistent flush or excluded geometry saved");
         });
 
         Program.Test("current style: custom colours use the injected settings and palette choices preserve the five recents", () =>
