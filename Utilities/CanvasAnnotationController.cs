@@ -43,7 +43,7 @@ namespace hopperdraw
             if (enabled)
             {
                 _hook = CanvasDrawingShortcut.Register(_canvas);
-                if (_hook != null) { _hook.Mouse = Message; _hook.Command = Command; _hook.Lost = Lost; }
+                if (_hook != null) { _hook.Mouse = Message; _hook.Command = Command; _hook.Lost = Lost; _hook.ContextMenu = ConsumeContextMenu; }
                 ObserveRhinoEscape(true);
             }
             else
@@ -105,8 +105,8 @@ namespace hopperdraw
                 _text = session;
                 if (!isNew) ShapeRenderer.EditingText.Add(session.TargetId);
                 editor.Commit = () => EndText(true, true);
-                editor.EscapeCommit = () => { EndText(true,true); Session.ExitDrawing(); };
-                editor.Dismiss = DismissFlyout;
+                editor.EscapeCommit = () => ResolveEscape(true);
+                editor.Dismiss = () => _bar.FlyoutOpen && ResolveEscape(true);
                 editor.Format = FormatKey;
                 editor.Updating = EditorUpdating;
                 editor.LostFocus += EditorLostFocus;
@@ -262,12 +262,6 @@ namespace hopperdraw
             Notice(result); SyncBar(); _canvas.Invalidate();
             return true;
         }
-        // Escape closes an open flyout first. The same press also arrives through the host's Escape route.
-        private bool DismissFlyout()
-        {
-            if (!_bar.CloseFlyout()) return false;
-            FreshEscape(); return true;
-        }
         private void EditorLostFocus(object sender, EventArgs e) { if (!_styleModal) EndText(true, true); }
         private readonly StyleBar _bar;
         private bool _barPending, _styleModal;
@@ -331,15 +325,13 @@ namespace hopperdraw
         }
         private void TextUndoChanged(object sender, GH_DocUndoEventArgs e)
         { if (e.Operation == GH_UndoOperation.Undo || e.Operation == GH_UndoOperation.Redo) { Lost(false); _textEpoch++; EndText(false); Session.Draft.Cancel(); ObserveGate(); QueueBar(); } }
-        // finished: the user ended this text (Esc, Ctrl+Enter, left click outside, focus left). Like the text tool in
-        // design apps, that also leaves the Text tool, so the next click selects/drags instead of placing more text.
-        // Committing completes the tool; Escape commits text and explicitly returns to Select.
+        // New text follows the lock on completion; editing existing text always returns to Select.
         private void EndText(bool commit, bool finished = false, bool gateClosing = false)
         {
             if (_text == null || _endingText) return;
             _endingText = true;
             var session = _text; var editor = _editor;
-            _text = null; _editor = null; _textEndedTick = Environment.TickCount;
+            _text = null; _editor = null;
             try
             {
                 Application.RemoveMessageFilter(this);
@@ -366,7 +358,10 @@ namespace hopperdraw
                 }
             }
             finally { _endingText = false; }
-            if (finished || commit) Session.Finished();
+            if (finished || commit)
+            {
+                if (session.IsNew) Session.Finished(); else Session.ExitDrawing();
+            }
         }
         internal static string EditorText(string model) => TextShape.NormalizeNewlines(model).Replace("\n", "\r\n");
         public bool PreFilterMessage(ref Message m)
@@ -431,15 +426,62 @@ namespace hopperdraw
             finally { _refreshingCursor=false; }
         }
         // One physical Escape can arrive through both the HWND/editor route and Rhino's EscapeKeyPressed.
-        private int _lastEscapeTick = Environment.TickCount - 10000, _textEndedTick = Environment.TickCount - 10000;
+        private int _lastEscapeTick = Environment.TickCount - 10000;
+        private bool _rhinoEscapeAwaitingHwnd, _rhinoExpectsHwnd;
         private bool FreshEscape(bool hwnd = false)
         {
             int now = Environment.TickCount;
-            // The HWND router already removes repeats/duplicate WinForms delivery per
-            // key-down. Every new HWND call is a real press, even a very rapid second Esc.
-            if (!hwnd && unchecked((uint)(now - _lastEscapeTick)) < 250) return false;
+            bool nearby = unchecked((uint)(now - _lastEscapeTick)) < 250;
+            // Pair a Rhino-first delivery with its HWND counterpart. Later HWND presses are
+            // always fresh, however quickly they arrive; this is not a keyboard debounce.
+            if (hwnd && _rhinoEscapeAwaitingHwnd && nearby) { _rhinoEscapeAwaitingHwnd = false; return false; }
+            if (!hwnd && nearby) return false;
+            _rhinoEscapeAwaitingHwnd = !hwnd && _rhinoExpectsHwnd;
             _lastEscapeTick = now; return true;
         }
+        private bool ResolveEscape(bool hwnd)
+        {
+            if (!FreshEscape(hwnd)) return true;
+            // Slow work (adding a shape, repainting) must not let this press's other copy look fresh.
+            try { return ResolveFreshEscape(); } finally { _lastEscapeTick = Environment.TickCount; }
+        }
+        private bool ResolveFreshEscape()
+        {
+            if (_bar.CloseFlyout()) return true;
+            if (_text != null) { EndText(true, true); return true; }
+            if (_canvas.ActiveInteraction is AnnotationInteraction active)
+            {
+                if (!active.IsDrawing) { active.Cancel(); _canvas.ActiveInteraction = null; return true; }
+                if (active.HasDraft) { Session.EndDraft(FinishDisposition.KeepTool); return true; }
+                active.Cancel(); _canvas.ActiveInteraction = null;
+            }
+            if (DrawingOwner != null)
+            {
+                if (Session.Draft.Active) Session.EndDraft(FinishDisposition.KeepTool);
+                else Session.ExitDrawing();
+                return true;
+            }
+            if (Session.Activation.Open)
+            {
+                if (Session.Activation.EscapeSelect()) Session.CloseStrip();
+                return true;
+            }
+            return false;
+        }
+        internal DrawShape TakeDraft()
+        {
+            if (_canvas.ActiveInteraction is AnnotationInteraction active)
+            {
+                bool finished = active.Done; // inside its own mouse-up: GH releases it on Release
+                var shape = active.TakeDraft(); if (!finished) _canvas.ActiveInteraction = null; return shape;
+            }
+            return Session.Draft.End(Session.DrawMode);
+        }
+        private bool _suppressContextMenu;
+        private bool _finishedLeftClick;
+        internal void FinishedLeftClick() => _finishedLeftClick = true;
+        internal void SuppressContextMenu() => _suppressContextMenu = true;
+        private bool ConsumeContextMenu() { bool handled = _suppressContextMenu; _suppressContextMenu = false; return handled; }
         [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetFocus();
         [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool IsChild(IntPtr parent, IntPtr child);
         private void RestoreCanvasFocus()
@@ -474,19 +516,25 @@ namespace hopperdraw
         private void RhinoEscape(object sender, EventArgs e)
         {
             if (_canvas.IsDisposed || !_canvas.IsHandleCreated) return;
+            // Sample focus at delivery, not in the deferred callback: an HWND copy of this press only
+            // exists when the canvas or its editor had the keyboard. Off the UI thread, assume it may.
+            bool expectsHwnd = true;
+            try { if (!_canvas.InvokeRequired) expectsHwnd = _canvas.Focused || (_editor != null && _editor.ContainsFocus); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine("HopperDraw Escape focus sample skipped: " + ex.Message); }
             _canvas.BeginInvoke(new Action(() =>
             {
                 try
                 {
                     if (_canvas.IsDisposed || CanvasDrawingShortcut.MenuActive) return;
-                    if (_bar.FlyoutOpen) { if (FreshEscape()) _bar.CloseFlyout(); return; }
+                    _rhinoExpectsHwnd = expectsHwnd;
+                    if (_bar.FlyoutOpen) { ResolveEscape(false); return; }
                     if (_text != null)
                     {
                         // Only the editor this canvas owns, and only while it has focus.
-                        if (_editor != null && _editor.ContainsFocus && FreshEscape()) { EndText(true,true); Session.ExitDrawing(); }
+                        if (_editor != null && _editor.ContainsFocus) ResolveEscape(false);
                         return;
                     }
-                    if (!CanvasOwnsKeyboard() || unchecked((uint)(Environment.TickCount - _textEndedTick)) < 250) return;
+                    if (!CanvasOwnsKeyboard()) return;
                     if (!_canvas.Focused) _canvas.Focus(); // later keys (tool keys) route through the canvas again
                     if (Command(Keys.Escape, false)) _canvas.Invalidate();
                 }
@@ -499,7 +547,6 @@ namespace hopperdraw
         private void DragEntered(object sender, DragEventArgs e) { _externalDrag=true; }
         private void DragLeft(object sender, EventArgs e) { _externalDrag=false; }
         private void DragDropped(object sender, DragEventArgs e) { _externalDrag=false; }
-        internal bool SearchDoubleClick => DrawingOwner != null && !Session.Draft.MultiPoint;
         private readonly AnnotationToolStrip _tools;
         internal DrawingSession DrawingOwner => Session.HasTool && Session.Eligible ? Session : null;
         internal NativeShapeObject[] Selected => _canvas.Document?.Objects.OfType<NativeShapeObject>().Where(o => o.Attributes.Selected && !o.IsOpaque).ToArray() ?? new NativeShapeObject[0];
@@ -568,6 +615,9 @@ namespace hopperdraw
         private void Lost(bool restore)
         {
             Session.Activation.ResetGesture();
+            // Capture loss comes after a normal release's WM_CONTEXTMENU, so this only ends an
+            // interrupted right gesture's suppression; it must not swallow a later keyboard menu.
+            _suppressContextMenu=false;
             if(_canvas.ActiveInteraction is AnnotationInteraction interaction) { interaction.Cancel(restore); _canvas.ActiveInteraction=null; }
             // Normal mouse-up releases WinForms capture between clicks; preserve an idle multipoint draft.
             ResetCursor();
@@ -593,22 +643,36 @@ namespace hopperdraw
         }
         private void RouteMessage(int message, MouseEventArgs e, bool after)
         {
+            // WM_CONTEXTMENU is sent while WM_RBUTTONUP is processed, so the flag armed on the
+            // press must survive until then and is dropped afterwards; it can never go stale.
+            if(after && message==0x205) { _suppressContextMenu=false; return; }
             if(after || e==null) return;
+            bool finishingDoubleClick=message==0x203 && _finishedLeftClick;
+            if(message==0x201 || message==0x203 || message==0x204 || message==0x20a) _finishedLeftClick=false;
+            if(message==0x204) _suppressContextMenu=false;
             if(message==0x201 || message==0x203 || message==0x204 || message==0x20a) Session.Activation.ResetGesture();
             if(message==0x201 || message==0x203 || message==0x204 || message==0x20a) { _bar.CloseFlyout(); EndText(true,message==0x201 || message==0x203); }
             if((message!=0x201 && message!=0x203 && message!=0x204) || !Eligible(e.Location)) return;
             var mouse=new GH_CanvasMouseEvent(_canvas.Viewport,e); var p=mouse.CanvasLocation;
-            if(ComponentAt(_canvas.Document,p)) return;
+            // A last-point click may have accepted on the first release and already selected
+            // the shape. Its native double-click tail still belongs to drawing, not GH search.
+            if(finishingDoubleClick)
+            {
+                var tail=new AnnotationInteraction(this,_canvas,mouse);
+                _canvas.ActiveInteraction=tail; tail.RespondToMouseDown(_canvas,mouse); return;
+            }
+            bool rightDraft=message==0x204 && DrawingOwner!=null && Session.Draft.Active;
+            if(message==0x204 && !rightDraft) return;
+            if(!rightDraft && ComponentAt(_canvas.Document,p)) return;
             // Selected handles have explicit regions, even when outside the shape's outline.
             var handleObject=DrawingOwner!=null || message==0x203 || (Control.ModifierKeys & Keys.Control)!=0 ? null : Selected.Reverse().FirstOrDefault(o=>((NativeShapeAttributes)o.Attributes).HandleAt(p)>=0);
             int handle=handleObject==null ? -1 : ((NativeShapeAttributes)handleObject.Attributes).HandleAt(p);
             var drawing=DrawingOwner;
             if(handle<0 && drawing==null || message==0x204 && drawing==null) return;
             if(message==0x204) { handle=-1; handleObject=null; }
-            if(handle<0 && message==0x203 && SearchDoubleClick)
-            { drawing.Draft.Cancel(); drawing.ExitDrawing(); return; }
-            if(handle<0 && CanvasObjectAt(p) && drawing?.Draft.MultiPoint!=true) return;
+            if(!rightDraft && handle<0 && message!=0x203 && CanvasObjectAt(p) && drawing?.Draft.MultiPoint!=true) return;
             var interaction=new AnnotationInteraction(this,_canvas,mouse,handleObject,handle);
+            if(rightDraft) _suppressContextMenu=true; // this right press belongs to the draft, not to GH's menu
             _canvas.ActiveInteraction=interaction; interaction.RespondToMouseDown(_canvas,mouse);
         }
         private bool CanvasObjectAt(PointF p)
@@ -623,38 +687,28 @@ namespace hopperdraw
             if (eligible != _enabled) { QueueGateRefresh(); return false; }
             if (!eligible) return false;
             var key=data & Keys.KeyCode; var mods=data & Keys.Modifiers;
-            if(key==Keys.Escape && _bar.FlyoutOpen) { if(FreshEscape(hwnd)) _bar.CloseFlyout(); return true; }
+            if(key==Keys.Escape && _bar.FlyoutOpen) return ResolveEscape(hwnd);
             if(_text!=null)
             {
                 if(key!=Keys.Escape && data!=(Keys.Control|Keys.Enter)) return false;
-                if(key!=Keys.Escape || FreshEscape(hwnd)) { EndText(true,true); if(key==Keys.Escape) Session.ExitDrawing(); } return true;
+                if(key==Keys.Escape) return ResolveEscape(hwnd);
+                EndText(true,true); return true;
             }
             if(!Session.Eligible || !_canvas.ModifiersEnabled || _canvas.RecordPreviewBoundary || _canvas.ActiveWidget!=null || _canvas.ActiveObject!=null) return false;
             if(key==Keys.Escape && _canvas.Document?.PreviewBoundary!=null) return false;
+            if(key==Keys.Escape && (_canvas.ActiveInteraction==null || _canvas.ActiveInteraction is AnnotationInteraction)) return ResolveEscape(hwnd);
             if(ToolShortcut.Allowed(Control.MouseButtons,_canvas.Focused,CanvasDrawingShortcut.MenuActive,_canvas.ActiveInteraction!=null,_externalDrag))
             {
                 if(Session.Activation.Route(data,Session.Eligible,Environment.TickCount,SystemInformation.DoubleClickTime,Session.ToolKey,Session.SetTool)) { FeedbackChanged(); return true; }
                 if(RunStyleKey(data)) return true;
             }
             else Session.Activation.ResetGesture();
-            if(_canvas.ActiveInteraction is AnnotationInteraction active)
-            { if(key==Keys.Escape) { if(!FreshEscape(hwnd)) return true; active.Cancel(); _canvas.ActiveInteraction=null; Session.ExitDrawing(); return true; } return false; }
             if(_canvas.ActiveInteraction!=null) return false;
-            if(key==Keys.Escape && DrawingOwner!=null)
+            if(DrawingOwner!=null && Session.Draft.Active && !Session.Draft.Held &&
+                (data==(Keys.Control|Keys.Z) || mods==Keys.None && (key==Keys.Enter || key==Keys.Back)))
             {
-                if(!FreshEscape(hwnd)) return true;
-                Session.ExitDrawing();
-                _canvas.Invalidate(); return true;
-            }
-            if(key==Keys.Escape && Session.Activation.Open)
-            {
-                if(FreshEscape(hwnd) && Session.Activation.EscapeSelect()) Session.CloseStrip();
-                return true;
-            }
-            if(DrawingOwner!=null && Session.Draft.Active && Session.DrawMode!=4 && mods==Keys.None && (key==Keys.Enter || key==Keys.Back))
-            {
-                if(key==Keys.Back) Session.Draft.Backspace(); else if(Session.DrawMode==0 || Session.DrawMode==3) Session.CompleteDraft(Session.Draft.Finish(Session.DrawMode,false));
-                _canvas.Invalidate(); return true;
+                if(key==Keys.Back || key==Keys.Z) Session.Draft.Backspace(); else if(Session.DrawMode==0 || Session.DrawMode==3) Session.CompleteDraft(Session.Draft.Finish(Session.DrawMode,false));
+                Session.Redraw(); return true;
             }
             return false;
         }

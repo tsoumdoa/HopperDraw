@@ -45,6 +45,12 @@ namespace hopperdraw
         internal bool Provisional => !Held && Points.Count == 1;
         internal void Cancel() { Placement = null; Points.Clear(); _started = false; Held=false; _travel=0; _extent=0; _version++; }
         internal void Backspace() { if (Active && !Held) Points.RemoveAt(Points.Count-1); }
+        // Esc and tool switches keep placed geometry, but drop a lone point or held stroke.
+        internal DrawShape End(int mode)
+        {
+            var shape = MultiPoint ? Finish(mode, false) : null;
+            Cancel(); return shape;
+        }
         internal bool NearStart(Point3d p, float scale) => Held ? FreehandWouldClose(p, scale)
             : Points.Distinct().Count() >= 3 && p.DistanceTo(Points[0]) <= 9 * scale;
         // For a held freehand stroke the ring promises exactly what release will produce: cheap incremental gates

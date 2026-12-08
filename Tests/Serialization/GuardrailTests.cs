@@ -86,11 +86,123 @@ internal static class GuardrailTests
                 // Eligible tool ownership needs a document in Rhino; draft predicate itself is host-independent.
                 Program.Check(!controller.Session.Draft.MultiPoint,"empty draft became multipoint");
                 controller.Session.Draft.Down(0,P(0),Point.Empty,1,false,1);
-                Program.Check(controller.Session.Draft.Provisional,"one-point draft unavailable to search");
+                Program.Check(controller.Session.Draft.Provisional,"one-point draft lost provisional state");
                 controller.Dispose();
             }
             draft.Cancel(); Down(0,0,1,.25f); Down(100,0,1,.25f); Down(100,100,1,.25f);
             Program.Check(draft.Down(0,P(2,1),new Point(8,4),1,false,.25f) is PolylineShape p && p.Closed,"closure did not scale in screen pixels");
+        });
+        Program.Test("Esc/switch draft ending preserves open geometry and drops provisional or held input",()=>
+        {
+            foreach(int mode in new[]{0,3})
+            foreach(int count in new[]{0,1,2,4})
+            {
+                var draft=new AnnotationDraft();
+                for(int i=0;i<count;i++) draft.Down(mode,new Point3d(i*50, i%2*30,0),new Point(i*50,i%2*30),1,false,1);
+                var points=draft.Points.ToArray();
+                var shape=draft.End(mode);
+                Program.Check(!draft.Active && (shape!=null)==(count>=2),"draft validity changed on end");
+                if(shape!=null)
+                {
+                    Program.Check(shape.GetPoints().Select(p=>new Point3d(p.X,p.Y,0)).SequenceEqual(points),"ending lost or added vertices");
+                    Program.Check(!(shape is PolylineShape poly && poly.Closed) && !(shape is CurveShape curve && curve.Closed),"ending closed an open line");
+                }
+            }
+            foreach(int mode in new[]{0,2,4,5,6})
+            {
+                var draft=new AnnotationDraft();
+                draft.Down(mode,new Point3d(10,10,0),new Point(10,10),1,false,1);
+                if(mode==4) draft.Sample(new Point3d(80,40,0),new PointF(10,10),new PointF(80,40));
+                Program.Check(draft.End(mode)==null && !draft.Active && !draft.Held && draft.TakePlacement()==null,"held/provisional input survived Esc");
+            }
+            using(var canvas=new GH_Canvas())
+            {
+                var controller=CanvasAnnotationController.Attach(canvas); var session=controller.Session;
+                foreach(int next in new[]{-1,2,3,4,5,6})
+                {
+                    session.SetTool(0);
+                    session.Draft.Down(0,new Point3d(10,10,0),Point.Empty,1,false,1);
+                    session.SetTool(next);
+                    Program.Check(session.DrawMode==next && !session.Draft.Active,"switch failed to drop single point");
+                }
+                session.SetTool(4); controller.Bar.Source=()=>new StyleBarState { Target=new PenTarget(session) }; controller.Bar.Sync();
+                controller.Bar.Activate(controller.Bar.Items.Single(i=>i.Part==StyleBar.Part.Stroke));
+                var smoothing=controller.Bar.Flyout.Cells.Single(c=>c.Tip=="Pen smoothing: High");
+                controller.Bar.Choose(smoothing);
+                Program.Check(session.Smoothing==SmoothingLevel.High,"Pen flyout lost smoothing control");
+                controller.Dispose();
+            }
+        });
+        Program.Test("armed double-click sequences consume 0/1 points, accept 2+ once and preserve pending completion",()=>
+        {
+            using(var canvas=new GH_Canvas())
+            {
+                var controller=CanvasAnnotationController.Attach(canvas); var session=controller.Session;
+                GH_CanvasMouseEvent Mouse(int x,int y,int clicks=1,MouseButtons button=MouseButtons.Left)=>
+                    new GH_CanvasMouseEvent(canvas.Viewport,new MouseEventArgs(button,clicks,x,y,0));
+                foreach(int mode in new[]{0,2,3,4,6})
+                foreach(int count in new[]{0,1})
+                {
+                    session.SetTool(mode);
+                    if(count==1) session.Draft.Down(mode,new Point3d(20,20,0),new Point(20,20),1,false,1);
+                    var press=Mouse(23,23,2); var interaction=new AnnotationInteraction(controller,canvas,press);
+                    canvas.ActiveInteraction=interaction;
+                    Program.Check(interaction.RespondToMouseDown(canvas,press)==GH_ObjectResponse.Handled &&
+                        interaction.RespondToMouseDoubleClick(canvas,press)==GH_ObjectResponse.Handled,"armed double-click escaped to GH");
+                    interaction.RespondToMouseUp(canvas,press); canvas.ActiveInteraction=null;
+                    Program.Check(session.DrawMode==mode && session.Draft.Points.Count==count,"incomplete double-click exited or changed draft");
+                }
+                foreach(int mode in new[]{0,3})
+                {
+                    session.SetTool(mode);
+                    // The first click of a double-click places its final vertex. The second must add none.
+                    session.Draft.Down(mode,new Point3d(20,20,0),new Point(20,20),1,false,1);
+                    var first=Mouse(80,20); var a=new AnnotationInteraction(controller,canvas,first); canvas.ActiveInteraction=a;
+                    a.RespondToMouseDown(canvas,first); a.RespondToMouseUp(canvas,first); canvas.ActiveInteraction=null;
+                    var second=Mouse(81,21,2); var b=new AnnotationInteraction(controller,canvas,second); canvas.ActiveInteraction=b;
+                    b.RespondToMouseDown(canvas,second); b.RespondToMouseDoubleClick(canvas,second);
+                    var shape=controller.TakeDraft();
+                    Program.Check(shape?.GetPoints().Length==2 && !session.Draft.Active,"double-click duplicated vertex or lost line");
+                    Program.Check(controller.TakeDraft()==null,"double-click finished twice");
+                    // A last-point press can already have completed a shape before Esc/switch or double-click.
+                    var start=Mouse(20,20); var endpoint=Mouse(80,20);
+                    session.Draft.Down(mode,new Point3d(start.CanvasLocation.X,start.CanvasLocation.Y,0),start.ControlLocation,1,false,session.CanvasScale);
+                    session.Draft.Down(mode,new Point3d(endpoint.CanvasLocation.X,endpoint.CanvasLocation.Y,0),endpoint.ControlLocation,1,false,session.CanvasScale);
+                    var c=new AnnotationInteraction(controller,canvas,endpoint); canvas.ActiveInteraction=c;
+                    c.RespondToMouseDown(canvas,endpoint); c.RespondToMouseDoubleClick(canvas,endpoint);
+                    Program.Check(controller.TakeDraft()?.GetPoints().Length==2,"pending completed shape was discarded or overwritten");
+                }
+                controller.Dispose();
+            }
+        });
+        Program.Test("right-click resolves draft only on a click release; right-drag preserves it for native pan",()=>
+        {
+            using(var canvas=new GH_Canvas())
+            {
+                var controller=CanvasAnnotationController.Attach(canvas); var session=controller.Session;
+                GH_CanvasMouseEvent Mouse(int x,int y)=>new GH_CanvasMouseEvent(canvas.Viewport,new MouseEventArgs(MouseButtons.Right,1,x,y,0));
+                foreach(int count in new[]{1,2,3})
+                {
+                    session.SetTool(0);
+                    for(int i=0;i<count;i++) session.Draft.Down(0,new Point3d(20+i*50,20,0),new Point(20+i*50,20),1,false,1);
+                    var before=session.Draft.Points.ToArray(); var press=Mouse(200,200);
+                    var click=new AnnotationInteraction(controller,canvas,press); canvas.ActiveInteraction=click;
+                    click.RespondToMouseDown(canvas,press);
+                    Program.Check(session.Draft.Points.SequenceEqual(before),"right press ended draft before click/drag split");
+                    click.RespondToMouseUp(canvas,press); canvas.ActiveInteraction=null;
+                    Program.Check(!session.Draft.Active && session.DrawMode==0,"click failed to resolve draft without document");
+                    for(int i=0;i<count;i++) session.Draft.Down(0,before[i],new Point(i*50,20),1,false,1);
+                    var pan=new AnnotationInteraction(controller,canvas,press); canvas.ActiveInteraction=pan;
+                    pan.RespondToMouseDown(canvas,press); pan.RespondToMouseMove(canvas,Mouse(230,240));
+                    Program.Check(canvas.ActiveInteraction is Grasshopper.GUI.Canvas.Interaction.GH_PanInteraction && session.Draft.Points.SequenceEqual(before),"right drag did not yield pan with draft kept");
+                    canvas.ActiveInteraction=null;
+                    // Even a release beyond threshold without an intermediate move must not accept.
+                    var distant=new AnnotationInteraction(controller,canvas,press); canvas.ActiveInteraction=distant;
+                    distant.RespondToMouseDown(canvas,press); distant.RespondToMouseUp(canvas,Mouse(230,240)); canvas.ActiveInteraction=null;
+                    Program.Check(session.Draft.Points.SequenceEqual(before),"distant right release accepted draft");
+                }
+                controller.Dispose();
+            }
         });
         Program.Test("tool state is one-shot, lock needs a fresh press; only palette keys style the canvas",()=>
         {
@@ -161,6 +273,68 @@ internal static class GuardrailTests
         });
         else Console.WriteLine("SKIP (requires Rhino runtime): document handle cancellation and style undo recording");
 
+        if(NativeShapeTests.DocumentAvailable()) FinishDocumentTests();
+        else Console.WriteLine("SKIP (requires Rhino runtime): finish/switch geometry persistence, lock-dependent creation selection and one undo per accept route");
+
+    }
+    private static void FinishDocumentTests()
+    {
+        Program.Test("finish grammar persists exact geometry on Esc/switch and records one undo for every accept route",()=>
+        {
+            foreach(bool locked in new[]{false,true})
+            foreach(string route in new[]{"Esc","switch","V","Enter","double-click","endpoint","endpoint double-click","right-click","release"})
+            using(var document=new Grasshopper.Kernel.GH_Document { Enabled=false })
+            using(var canvas=new GH_Canvas())
+            {
+                canvas.Document=document; var controller=CanvasAnnotationController.Attach(canvas,()=>true); var session=controller.Session;
+                try
+                {
+                    session.SetTool(0); if(locked) session.ToggleLock();
+                    GH_CanvasMouseEvent Mouse(int x,int clicks=1,MouseButtons button=MouseButtons.Left)=>
+                        new GH_CanvasMouseEvent(canvas.Viewport,new MouseEventArgs(button,clicks,x,20,0));
+                    var first=Mouse(20); var last=Mouse(100);
+                    var a=new Point3d(first.CanvasLocation.X,first.CanvasLocation.Y,0); var b=new Point3d(last.CanvasLocation.X,last.CanvasLocation.Y,0);
+                    if(route!="release")
+                    {
+                        session.Draft.Down(0,a,first.ControlLocation,1,false,session.CanvasScale);
+                        session.Draft.Down(0,b,last.ControlLocation,1,false,session.CanvasScale);
+                    }
+                    int undo=document.UndoServer.UndoCount;
+                    if(route=="Esc")
+                        typeof(CanvasAnnotationController).GetMethod("Command",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic,
+                            null,new[]{typeof(Keys),typeof(bool)},null).Invoke(controller,new object[]{Keys.Escape,true});
+                    else if(route=="switch" || route=="V") session.SetTool(route=="V" ? -1 : 2);
+                    else if(route=="Enter") session.CompleteDraft(session.Draft.Finish(0,false));
+                    else
+                    {
+                        var press=route=="release" ? first : Mouse(100,route=="double-click" ? 2 : 1,route=="right-click" ? MouseButtons.Right : MouseButtons.Left);
+                        var interaction=new AnnotationInteraction(controller,canvas,press); canvas.ActiveInteraction=interaction;
+                        interaction.RespondToMouseDown(canvas,press);
+                        if(route=="double-click") interaction.RespondToMouseDoubleClick(canvas,press);
+                        interaction.RespondToMouseUp(canvas,route=="release" ? last : press);
+                        interaction.RespondToMouseUp(canvas,route=="release" ? last : press); // Host duplicates cannot create twice.
+                        canvas.ActiveInteraction=null;
+                    }
+                    var obj=document.Objects.OfType<NativeShapeObject>().Single();
+                    Program.Check(obj.Shape is LineShape line && line.Start==a && line.End==b,route+" changed placed geometry");
+                    Program.Check(obj.Attributes.Selected && document.UndoServer.UndoCount==undo+1,route+" selection or undo count wrong");
+                    int expected=route=="Esc" ? 0 : route=="switch" ? 2 : route=="V" ? -1 : locked ? 0 : -1;
+                    Program.Check(session.DrawMode==expected && !session.Draft.Active,route+" disposition wrong");
+                    if(route=="endpoint double-click")
+                    {
+                        var tail=new MouseEventArgs(MouseButtons.Left,2,100,20,0);
+                        typeof(CanvasAnnotationController).GetMethod("RouteMessage",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)
+                            .Invoke(controller,new object[]{0x203,tail,false});
+                        Program.Check(canvas.ActiveInteraction is AnnotationInteraction,"accepted endpoint double-click tail escaped to GH search");
+                        var interaction=(AnnotationInteraction)canvas.ActiveInteraction;
+                        var mouse=new GH_CanvasMouseEvent(canvas.Viewport,tail);
+                        interaction.RespondToMouseDoubleClick(canvas,mouse); interaction.RespondToMouseUp(canvas,mouse); canvas.ActiveInteraction=null;
+                        Program.Check(document.Objects.OfType<NativeShapeObject>().Count()==1 && document.UndoServer.UndoCount==undo+1,"endpoint double-click created twice");
+                    }
+                }
+                finally { controller.Dispose(); }
+            }
+        });
     }
 }
 

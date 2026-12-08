@@ -143,6 +143,7 @@ namespace hopperdraw
     internal sealed class PenTarget : StyleTarget
     {
         private readonly DrawingSession _owner;
+        internal DrawingSession Owner => _owner;
         internal PenTarget(DrawingSession owner) { _owner = owner; }
         private bool Text => _owner.DrawMode == 5;
         // A frame sample reads the geometric pen, including fill and cloud settings.

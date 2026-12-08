@@ -114,6 +114,10 @@ namespace hopperdraw
         protected override bool IsInputKey(Keys keyData) => true;
         private bool FinishMessage(Message m)
         {
+            // A Rhino-first Escape can already have dismissed a flyout before this editor sees
+            // its paired down. The resolver consumes that duplicate without ending the edit;
+            // release must still allow the next physical press to commit.
+            if (m.Msg == 0x101 && ((Keys)m.WParam.ToInt32() == Keys.Escape || (Keys)m.WParam.ToInt32() == Keys.Enter)) _finishing = false;
             int scan = (int)(m.LParam.ToInt64() & 0xff0000);
             if (m.Msg == 0x102 && scan == _suppressedScan) { _suppressedScan = -1; return true; }
             if (m.Msg != 0x100) return false;

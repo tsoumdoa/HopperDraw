@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Drawing;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using hopperdraw;
@@ -50,7 +51,13 @@ internal static class Program
     // Keep real GH input/preprocessing; painting needs the native Rhino runtime.
     private sealed class DrawingCanvas : Grasshopper.GUI.Canvas.GH_Canvas
     {
+        internal int ContextRequests;
         protected override void OnPaint(PaintEventArgs e) { }
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x7b) { ContextRequests++; m.Result=IntPtr.Zero; return; }
+            base.WndProc(ref m);
+        }
         internal void BeginFileDrag() => OnDragEnter(new DragEventArgs(new DataObject(),0,0,0,DragDropEffects.Copy,DragDropEffects.None));
         internal void EndFileDrag() => OnDragLeave(EventArgs.Empty);
     }
@@ -261,6 +268,158 @@ internal static class Program
                             }
                         }, a);
                     }
+                    Run("production Escape resolves one level in both Rhino/HWND orders, including rapid presses and flyouts", () =>
+                    {
+                        WithController(form, (drawing, controller) =>
+                        {
+                            var session = controller.Session;
+                            foreach (bool rhinoFirst in new[] { false, true })
+                            {
+                                ResetEscapePair(controller);
+                                session.SetTool(0);
+                                session.Draft.Down(0, new Rhino.Geometry.Point3d(10,10,0), Point.Empty, 1, false, 1);
+                                EscapePair(drawing, controller, rhinoFirst);
+                                Check(!session.Draft.Active && session.DrawMode == 0 && session.Activation.Open, "paired Escape dropped two levels");
+                                HostKey(drawing, Keys.Escape); HostKey(drawing, Keys.Escape, up:true);
+                                Check(!session.HasTool && session.Activation.Open, "rapid next press did not Select");
+                                HostKey(drawing, Keys.Escape); HostKey(drawing, Keys.Escape, up:true);
+                                Check(!session.Activation.Open, "rapid third press did not close strip");
+                                session.Activation.Route(Keys.D, true, 1000, 500, session.ToolKey, session.SetTool);
+                                session.Activation.Route(Keys.D, true, 1100, 500, session.ToolKey, session.SetTool);
+                                session.SetTool(0);
+                                session.Draft.Down(0, new Rhino.Geometry.Point3d(10,10,0), Point.Empty, 1, false, 1);
+                                controller.SyncBar();
+                                controller.Bar.Activate(controller.Bar.Items.Single(i => i.Part == StyleBar.Part.Stroke));
+                                Check(controller.Bar.FlyoutOpen, "flyout did not open");
+                                ResetEscapePair(controller);
+                                EscapePair(drawing, controller, rhinoFirst);
+                                Check(!controller.Bar.FlyoutOpen && session.Draft.Active && session.HasTool, "flyout Escape ended draft");
+                                Tap(drawing, Keys.Escape);
+                                Check(!session.Draft.Active && session.HasTool, "next flyout Escape did not drop only point");
+                            }
+                        });
+                    });
+                    Run("production text Escape shares all three routes and follows lock; existing edits select", () =>
+                    {
+                        WithController(form, (drawing, controller) =>
+                        {
+                            var session = controller.Session;
+                            foreach (bool locked in new[] { false, true })
+                            foreach (string route in new[] { "editor", "canvas", "rhino" })
+                            foreach (bool isNew in new[] { true, false })
+                            {
+                                if (session.Locked != locked) session.ToggleLock();
+                                session.SetTool(5); ResetEscapePair(controller);
+                                controller.BeginText(session, new TextShape(), true);
+                                var editor = drawing.Controls.OfType<TextEditorControl>().Single();
+                                editor.Text = "Keep this buffer";
+                                var edit = (TextEditSession)Field(controller, "_text");
+                                if (!isNew)
+                                {
+                                    // Exercise existing-edit completion without GH_Document's native Rhino dependency.
+                                    // An already-ended transaction cannot mutate a document; the controller must still select.
+                                    edit = new TextEditSession(session, null, new TextShape(), false); edit.Abort();
+                                    SetField(controller, "_text", edit);
+                                }
+                                if (route == "editor") Tap(editor, Keys.Escape);
+                                else if (route == "canvas")
+                                {
+                                    typeof(CanvasAnnotationController).GetMethod("Command", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic,
+                                        null, new[] { typeof(Keys), typeof(bool) }, null).Invoke(controller, new object[] { Keys.Escape, true });
+                                }
+                                else RhinoEscape(controller);
+                                Check(edit.Ended && edit.Buffer == "Keep this buffer", "text route lost buffer: " + route);
+                                Check(!drawing.Controls.OfType<TextEditorControl>().Any(), "editor remained: " + route);
+                                Check(session.DrawMode == (isNew && locked ? 5 : -1), "text completion ignored lock/existing: " + route);
+                                // The duplicate Rhino delivery after an HWND/editor completion must not leave Text/close the strip.
+                                if (route != "rhino") RhinoEscape(controller);
+                                else { HostKey(drawing, Keys.Escape); HostKey(drawing, Keys.Escape, up:true); }
+                                Check(session.DrawMode == (isNew && locked ? 5 : -1) && session.Activation.Open, "paired text Escape consumed another level");
+                                Tap(drawing, Keys.Escape);
+                                Check(isNew && locked ? !session.HasTool && session.Activation.Open : !session.Activation.Open, "rapid text Escape swallowed");
+                                OpenStrip(session);
+                            }
+                            // An editor flyout is its own level in either processing order.
+                            foreach (bool rhinoFirst in new[] { false, true })
+                            {
+                                session.SetTool(5); controller.BeginText(session, new TextShape(), true);
+                                var editor = drawing.Controls.OfType<TextEditorControl>().Single(); editor.Text = "still editing";
+                                controller.SyncBar(); controller.Bar.Activate(controller.Bar.Items.Single(i => i.Part == StyleBar.Part.Stroke));
+                                ResetEscapePair(controller);
+                                if (rhinoFirst) RhinoEscape(controller);
+                                Tap(editor, Keys.Escape);
+                                if (!rhinoFirst) RhinoEscape(controller);
+                                Check(!controller.Bar.FlyoutOpen && drawing.Controls.OfType<TextEditorControl>().Any(), "flyout text Escape committed");
+                                Tap(editor, Keys.Escape);
+                                Check(!drawing.Controls.OfType<TextEditorControl>().Any(), "next editor Escape failed");
+                            }
+                        });
+                    });
+                    Run("draft Ctrl+Z owns down/char/up before GH undo, exact modifiers only, no-draft fallthrough", () =>
+                    {
+                        WithController(form, (drawing, controller) =>
+                        {
+                            using (var menu = new MenuStrip())
+                            {
+                                int undo = 0, keyUps = 0;
+                                var item = new ToolStripMenuItem("GH undo") { ShortcutKeys = Keys.Control | Keys.Z };
+                                item.Click += (s,args) => undo++; menu.Items.Add(item);
+                                form.Controls.Add(menu); form.MainMenuStrip = menu;
+                                drawing.KeyUp += (s,args) => { if (args.KeyCode == Keys.Z) keyUps++; };
+                                byte[] state = new byte[256]; GetKeyboardState(state);
+                                try
+                                {
+                                    var ctrl = (byte[])state.Clone(); ctrl[(int)Keys.ControlKey] = 0x80;
+                                    var session = controller.Session; session.SetTool(0); drawing.Focus();
+                                    foreach (int x in new[] { 10, 50, 90 }) session.Draft.Down(0,new Rhino.Geometry.Point3d(x,10,0),new Point(x,10),1,false,1);
+                                    SetKeyboardState(ctrl); _forwarded = _characters = 0;
+                                    Down(drawing,Keys.Z); Down(drawing,Keys.Z,true); Up(drawing,Keys.Z); Application.DoEvents();
+                                    Check(session.Draft.Points.Count == 2 && undo == 0 && _forwarded == 0 && _characters == 0 && keyUps == 0, "Ctrl+Z leaked or removed multiple points");
+                                    HostKey(drawing,Keys.Z); HostKey(drawing,Keys.Z,repeat:true); HostKey(drawing,Keys.Z,up:true);
+                                    Check(session.Draft.Points.Count == 1 && undo == 0 && _forwarded == 0 && keyUps == 0, "native preprocessing let GH undo win draft Ctrl+Z");
+                                    var shiftCtrl = (byte[])ctrl.Clone(); shiftCtrl[(int)Keys.ShiftKey] = 0x80;
+                                    SetKeyboardState(shiftCtrl); Tap(drawing,Keys.Z);
+                                    Check(session.Draft.Points.Count == 1 && _forwarded == 1, "Ctrl+Shift+Z claimed draft");
+                                    SetKeyboardState(ctrl); Tap(drawing,Keys.Z);
+                                    Check(!session.Draft.Active && undo == 0, "last draft point undid document");
+                                    Tap(drawing,Keys.Z); Check(undo == 1, "no-draft Ctrl+Z failed to reach GH menu");
+                                    SetKeyboardState(state);
+                                    session.Draft.Down(0,new Rhino.Geometry.Point3d(10,10,0),Point.Empty,1,false,1);
+                                    Tap(drawing,Keys.Back); Check(!session.Draft.Active && session.HasTool, "Backspace did not own point");
+                                }
+                                finally { SetKeyboardState(state); form.MainMenuStrip = null; form.Controls.Remove(menu); }
+                            }
+                        });
+                    });
+                    Run("handled right release suppresses its GH context-menu request once", () =>
+                    {
+                        WithController(form, (drawing, controller) =>
+                        {
+                            SendMessage(drawing.Handle,0x7b,drawing.Handle,new IntPtr(-1));
+                            Check(drawing.ContextRequests==1,"normal GH context menu was swallowed");
+                            controller.SuppressContextMenu();
+                            SendMessage(drawing.Handle,0x7b,drawing.Handle,new IntPtr(-1));
+                            Check(drawing.ContextRequests==1,"handled release also opened GH menu");
+                            SendMessage(drawing.Handle,0x7b,drawing.Handle,new IntPtr(-1));
+                            Check(drawing.ContextRequests==2,"later native menu was swallowed");
+                        });
+                    });
+                    Run("a suppressed right release swallows its own menu request and leaves no stale flag", () =>
+                    {
+                        WithController(form, (drawing, controller) =>
+                        {
+                            int before=drawing.ContextRequests;
+                            controller.SuppressContextMenu(); // armed by the right press that captured a draft
+                            // Real order: WM_CONTEXTMENU is generated while WM_RBUTTONUP is processed.
+                            SendMessage(drawing.Handle,0x205,IntPtr.Zero,new IntPtr((20<<16)|20));
+                            SendMessage(drawing.Handle,0x7b,drawing.Handle,new IntPtr(-1)); // e.g. Shift+F10 afterwards
+                            Check(drawing.ContextRequests==before+1,"stale suppression swallowed a later keyboard menu request (requests: "+(drawing.ContextRequests-before)+")");
+                            controller.SuppressContextMenu(); // a right gesture that is interrupted, never released here
+                            SendMessage(drawing.Handle,0x1f,IntPtr.Zero,IntPtr.Zero); // WM_CANCELMODE
+                            SendMessage(drawing.Handle,0x7b,drawing.Handle,new IntPtr(-1));
+                            Check(drawing.ContextRequests==before+2,"interrupted right gesture left suppression armed");
+                        });
+                    });
                     Run("text Escape commits once after flyout dismissal and retains the buffer",()=>
                     {
                         using(var editor=new TextEditorControl { Text="Keep my edit",Size=new Size(200,80) })
@@ -291,5 +450,41 @@ internal static class Program
     {
         Console.WriteLine(_failures + " failure(s)");
         return _failures == 0 ? 0 : 1;
+    }
+    private static readonly System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+    private static object Field(object target, string name) => target.GetType().GetField(name, Private).GetValue(target);
+    private static void SetField(object target, string name, object value) => target.GetType().GetField(name, Private).SetValue(target, value);
+    private static void ResetEscapePair(CanvasAnnotationController controller)
+    {
+        SetField(controller, "_lastEscapeTick", Environment.TickCount - 10000);
+        SetField(controller, "_rhinoEscapeAwaitingHwnd", false);
+    }
+    private static void RhinoEscape(CanvasAnnotationController controller)
+    {
+        typeof(CanvasAnnotationController).GetMethod("RhinoEscape", Private).Invoke(controller, new object[] { null, EventArgs.Empty });
+        Application.DoEvents();
+    }
+    private static void EscapePair(Control drawing, CanvasAnnotationController controller, bool rhinoFirst)
+    {
+        if (rhinoFirst) RhinoEscape(controller);
+        HostKey(drawing, Keys.Escape); HostKey(drawing, Keys.Escape, up:true);
+        if (!rhinoFirst) RhinoEscape(controller);
+    }
+    private static void OpenStrip(DrawingSession session)
+    {
+        if (session.Activation.Open) return;
+        session.Activation.Route(Keys.D, true, 1000, 500, session.ToolKey, session.SetTool);
+        session.Activation.Route(Keys.D, true, 1100, 500, session.ToolKey, session.SetTool);
+    }
+    private static void WithController(Form form, Action<DrawingCanvas, CanvasAnnotationController> action)
+    {
+        using (var drawing = new DrawingCanvas { Size = new Size(600,350) })
+        {
+            form.Controls.Add(drawing); drawing.BringToFront(); _routingCanvas = drawing;
+            drawing.KeyPress += (s,args) => _characters++;
+            var controller = CanvasAnnotationController.Attach(drawing, () => true);
+            try { drawing.Focus(); OpenStrip(controller.Session); action(drawing, controller); }
+            finally { controller.Dispose(); _routingCanvas = null; form.Controls.Remove(drawing); }
+        }
     }
 }

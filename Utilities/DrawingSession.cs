@@ -5,6 +5,8 @@ using Grasshopper.GUI.Canvas;
 using Grasshopper.Kernel;
 namespace hopperdraw
 {
+    internal enum FinishDisposition { FollowLock, KeepTool }
+
     internal sealed class DrawingSession
     {
         internal readonly GH_Canvas Canvas;
@@ -41,18 +43,26 @@ namespace hopperdraw
         {
             if(!DrawingTool.Valid(mode)) return;
             Activation.Remember(mode);
-            Controller.EndEditing(true); Draft.Cancel(); DrawMode=mode; Redraw();
+            Controller.EndEditing(true); EndDraft(FinishDisposition.KeepTool); DrawMode=mode; Redraw();
         }
         internal void ToolKey(int mode) { if(mode>=0 && DrawMode==mode) ToggleLock(); else SetTool(mode); }
         internal void ToggleLock() { Locked=!Locked; Redraw(); }
         internal void Finished() { if(!Locked) ExitDrawing(); else Redraw(); }
         internal void EditText(TextShape text) => Controller.BeginText(this, text, false);
-        internal void CompleteDraft(DrawShape shape)
+        internal void EndDraft(FinishDisposition disposition)
+        {
+            CompleteDraft(Controller.TakeDraft(), disposition);
+            Redraw();
+        }
+        internal void CompleteDraft(DrawShape shape, FinishDisposition disposition = FinishDisposition.FollowLock)
         {
             if (shape == null) return;
             ApplyPen(shape);
             if (!shape.HasPaint(BorderColor)) { Controller.Notice("Shape has no visible paint"); return; }
-            if (NativeAnnotations.Add(Canvas.Document, new[] { new NativeShapeObject(shape, Color.Black, 8) }, "Create annotation")) Finished();
+            if (NativeAnnotations.Add(Canvas.Document, new[] { new NativeShapeObject(shape, Color.Black, 8) }, "Create annotation"))
+            {
+                if (disposition == FinishDisposition.FollowLock) Finished(); else Redraw();
+            }
         }
     }
 }

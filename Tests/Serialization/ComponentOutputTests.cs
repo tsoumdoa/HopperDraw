@@ -248,7 +248,7 @@ internal static class ComponentOutputTests
     private sealed class ZeroParameterV041 : GH_Component
     {
         internal ZeroParameterV041() : base("Hopper Draw", "HD",
-            "Place this component to enable drawing. Press D D on the canvas to draw; Esc returns to Select, then closes the strip.", "Params", "Util")
+            "Place this component to enable drawing. Press D D on the canvas to draw. Accept follows the lock; Esc steps back, keeping valid lines and committing text.", "Params", "Util")
         { Message = "D D to draw"; }
         public override Guid ComponentGuid => HopperDrawComponent.TypeId;
         protected override void RegisterInputParams(GH_InputParamManager p) { }
