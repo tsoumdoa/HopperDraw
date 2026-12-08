@@ -35,7 +35,11 @@ namespace hopperdraw
         {
             if(_down || _done) return GH_ObjectResponse.Handled; _down=true;
             _doubleClick=e.Clicks>=2;
-            if(!Context && _object==null && e.Clicks<2) _pendingShape=_session.Draft.Down(_session.DrawMode,P(e.CanvasLocation),e.ControlLocation,e.Clicks,Shift,_session.CanvasScale,_session.Smoothing);
+            if(!Context && _object==null && e.Clicks<2)
+            {
+                _session.BeginDraft();
+                _pendingShape=_session.Draft.Down(_session.DrawMode,P(e.CanvasLocation),e.ControlLocation,e.Clicks,Shift,_session.CanvasScale,_session.Smoothing);
+            }
             return GH_ObjectResponse.Handled;
         }
         private static bool Shift => (Control.ModifierKeys & Keys.Shift)!=0;

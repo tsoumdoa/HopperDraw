@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -97,6 +97,17 @@ namespace hopperdraw
         private static void FitBox(TextShape text) { if (text.BoxWidth.HasValue) text.BoxWidth = text.ClampBoxWidth(text.BoxWidth.Value); }
         internal void Preset(TextStylePreset preset) => EditText("Change text style", StyleAttribute.Preset, preset, t => { t.SetPreset(preset); FitBox(t); });
         internal void Size(double size) => EditText("Change text size", StyleAttribute.Size, size, t => { t.SizeMultiplier = size; FitBox(t); });
+        internal static readonly double[] TextSizes = { 16, 28, 48, 72 };
+        internal void TextSize(int index)
+        {
+            var preset = index == 0 ? TextStylePreset.Body : index == 1 ? TextStylePreset.Subtitle : TextStylePreset.Title;
+            double multiplier = index == 3 ? 1.5 : 1;
+            if (Texts.Length == 0) return;
+            ApplyText("Change text size", t => { t.StylePreset = preset; t.SizeMultiplier = multiplier; FitBox(t); });
+            Current.SetTextSize(preset, multiplier);
+        }
+        internal virtual bool? OnTop => null;
+        internal virtual void ToggleLayer() { }
         // Steps through the preset sizes from the first text's size; a no-op at either end.
         internal void StepSize(int direction)
         {
@@ -169,6 +180,8 @@ namespace hopperdraw
         internal DrawingSession Owner => _owner;
         private readonly bool _text;
         internal PenTarget(DrawingSession owner, bool? text = null) : base(owner.CurrentStyle) { _owner = owner; _text = text ?? owner.DrawMode == 5; }
+        internal override bool? OnTop => _owner.OnTop;
+        internal override void ToggleLayer() { _owner.OnTop = !_owner.OnTop; _owner.Redraw(); }
         private DrawShape Sample()
 
         {
@@ -180,7 +193,7 @@ namespace hopperdraw
         internal override Color Basis => _owner.BorderColor;
         internal override DrawShape[] Shapes => new[] { Sample() };
         internal override DrawShape[] FillShapes => _owner.DrawMode == 0 && !_text ? new DrawShape[0] : Shapes;
-        internal override DrawShape[] CloudShapes => FillShapes;
+        internal override DrawShape[] CloudShapes => _owner.DrawMode < 0 ? Array.Empty<DrawShape>() : FillShapes;
         protected override void Apply(string name, Action<DrawShape> change, bool fill = false, bool cloud = false)
         {
             var sample = Sample();
@@ -206,6 +219,8 @@ namespace hopperdraw
     {
         private readonly NativeShapeObject[] _objects;
         internal SelectionTarget(IEnumerable<NativeShapeObject> objects, CurrentStyle current = null) : base(current) { _objects = objects.Where(o => !o.IsOpaque).ToArray(); }
+        internal override bool? OnTop => _objects.Length > 0 && _objects.All(o => o.OnTop == _objects[0].OnTop) ? (bool?)_objects[0].OnTop : null;
+        internal override void ToggleLayer() => AnnotationCommands.Layer(_objects, OnTop != true);
         internal override Color Basis => Color.Black;
         internal override DrawShape[] Shapes => _objects.Select(o => { o.Attributes.PerformLayout(); return o.Shape; }).ToArray();
         protected override void Apply(string name, Action<DrawShape> change, bool fill = false, bool cloud = false) =>

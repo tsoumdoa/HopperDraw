@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
@@ -16,34 +16,32 @@ namespace hopperdraw
         private static readonly StringFormat KeyFormat=new StringFormat { Alignment=StringAlignment.Far,LineAlignment=StringAlignment.Far };
         internal AnnotationToolStrip(GH_Canvas canvas,DrawingSession session)
         {
-            _canvas=canvas; _session=session; canvas.Controls.Add(this);
+            _canvas=canvas; _session=session; JoinTop=true; canvas.Controls.Add(this);
             canvas.HandleCreated+=HostReady; canvas.ParentChanged+=HostReady;
-            Sync();
         }
         private void HostReady(object sender,EventArgs e)
         {
-            if(!_canvas.IsDisposed && _canvas.IsHandleCreated) _canvas.BeginInvoke(new Action(Sync));
+            if(!_canvas.IsDisposed && _canvas.IsHandleCreated) _canvas.BeginInvoke(new Action(_session.Controller.SyncBar));
         }
         internal void Sync()
         {
             if(IsDisposed || _canvas.IsDisposed) return;
-            float s=S; int width=(int)Math.Ceiling(((Modes.Length+1)*34+8)*s),height=(int)Math.Ceiling(42*s);
-            SetBounds(Math.Max(0,(_canvas.ClientSize.Width-width)/2),(int)(12*s),Math.Min(width,_canvas.ClientSize.Width),height);
+            Bounds=new DockLayout(_canvas.ClientSize,S).Tools;
             Backdrop=CanvasAnnotationController.CanvasBack(); Visible=_session.Eligible && _session.Activation.Open;
             Invalidate();
         }
         protected override void OnDpiChangedAfterParent(EventArgs e)
         {
             base.OnDpiChangedAfterParent(e);
-            Sync();
+            _session.Controller.SyncBar();
         }
-        private RectangleF Cell(int index) => new RectangleF((4+index*34)*S,4*S,32*S,34*S);
+        private RectangleF Cell(int index) => DockLayout.ToolCell(index,Modes.Length+1,Width,S);
         private int At(Point p) => Enumerable.Range(0,Modes.Length+1).Where(i=>Cell(i).Contains(p)).DefaultIfEmpty(-1).First();
         protected override void OnMouseMove(MouseEventArgs e)
         {
             int hit=At(e.Location);
             if(hit!=_hover) { _hover=hit; Invalidate(); }
-            Tip(hit<0 ? null : hit==Modes.Length ? "Lock tool · press its key again to toggle" : Modes[hit]<0 ? "Select (V)" : DrawingTool.Get(Modes[hit]).Name+" ("+DrawingTool.Get(Modes[hit]).Key+")");
+            Tip(hit<0 ? null : hit==Modes.Length ? "Lock tool \u00B7 press its key again to toggle" : Modes[hit]<0 ? "Select (V)" : DrawingTool.Get(Modes[hit]).Name+" ("+DrawingTool.Get(Modes[hit]).Key+")");
             base.OnMouseMove(e);
         }
         protected override void OnMouseLeave(EventArgs e) { _hover=-1; Tip(null); Invalidate(); base.OnMouseLeave(e); }
@@ -58,22 +56,27 @@ namespace hopperdraw
         protected override void OnPaint(PaintEventArgs e)
         {
             PaintPanel(e.Graphics);
+            using(var edge=new Pen(Edge)) e.Graphics.DrawLine(edge,8*S,0,Width-8*S,0);
             for(int i=0;i<=Modes.Length;i++)
             {
                 var box=Cell(i); bool selected=i==Modes.Length ? _session.Locked : _session.DrawMode==Modes[i];
                 if(selected || i==_hover) FillRounded(e.Graphics,box,5*S,selected ? Color.FromArgb(220,232,255) : Color.FromArgb(235,235,235));
                 if(i<Modes.Length)
                 {
-                    var glyph=Centered(box,17*S,17*S); glyph.Offset(-2*S,-2*S);
+                    float fit=Math.Min(1,box.Width/(32*S));
+                    var glyph=Centered(box,17*S*fit,17*S*fit); glyph.Offset(-2*S*fit,-2*S);
                     ToolGlyph.Draw(e.Graphics,Modes[i],glyph,Ink,1.6f*S);
+                    if(_session.Locked && Modes[i]>=0 && _session.DrawMode==Modes[i])
+                        using(var dot=new SolidBrush(Accent)) e.Graphics.FillEllipse(dot,DockLayout.LockDot(box,S));
                     var letter=Modes[i]<0 ? 'V' : DrawingTool.Get(Modes[i]).Key;
-                    e.Graphics.DrawString(letter.ToString(),UiFont(FontStyle.Regular,8.5f),KeyInk,
+                    e.Graphics.DrawString(letter.ToString(),UiFont(FontStyle.Regular,8.5f*fit),KeyInk,
                         new RectangleF(box.X,box.Y,box.Width-2.5f*S,box.Height-1.5f*S),KeyFormat);
                 }
                 else
                 {
                     // No key letter: centred across the cell, on the same glyph row as the tools.
-                    var glyph=Centered(box,17*S,17*S); glyph.Offset(0,-2*S);
+                    float fit=Math.Min(1,box.Width/(32*S));
+                    var glyph=Centered(box,17*S*fit,17*S*fit); glyph.Offset(0,-2*S);
                     ToolGlyph.DrawLock(e.Graphics,_session.Locked,glyph,Ink,1.6f*S);
                 }
             }

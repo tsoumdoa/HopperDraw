@@ -1,4 +1,4 @@
-﻿# Live checks
+# Live checks
 
 ## PR 3: palette
 
@@ -91,3 +91,19 @@ the Rhino runtime is available; standalone tests skip those checks explicitly.
 - Switch GH documents and open a second canvas. Current style and recent custom colours are shared immediately; tool, lock and pending cloud remain local to each canvas. Closing a canvas must leave the other one working.
 - Choose at least six custom colours, reuse one, restart Rhino and reopen GH. Current style and the five most recent unique custom colours survive, in most-recent-first order. Palette choices should not evict custom colours.
 - Use Reset style in the stroke flyout and the selection context menu. New shapes use default ink, M width, and default text formatting/box styling; the selected objects stay unchanged, no document undo record is added, recent colours remain, and restarting Rhino keeps the reset defaults.
+
+## PR 4: bottom dock
+
+- At 100/150/200/250% display scaling, open D D on wide and narrow canvases. Confirm one 388-logical-pixel bottom dock (12 px inset), styles above tools, no clipped controls, and fixed tools position across all style states.
+- Check Next shape, Next line, Next text, Rectangle, Text and mixed-selection captions. Selecting a drawing tool clears annotation selection; after locked creation the new selection is styled even though the tool stays armed. With the strip closed, select an annotation: only the style row appears at the same height. D D adds tools underneath it.
+- Apply inline S/M/L/XL widths; text sizes must be 16/28/48/72 canvas units and retain Bold/Italic. An intermediate size must check no chip. Check box border/fill, disabled fill on open shapes, layer changes and undo/redo.
+- Open each flyout; confirm upward placement, scrolling in short windows, outside-click and Escape dismissal, and preserved canvas/editor focus. GH Markov/cluster widgets still win clicks.
+- Lock each tool and check its accent dot. Leave a multi-point draft idle beyond 3.5 seconds: the hint stays visible above the dock.
+
+### PR 4 review regressions
+
+- With the tools closed and an annotation selected, press D D: selection and caption must stay on that annotation. Pick a different drawing tool by key or strip click: selection clears. After locked creation, style the selected result; start another gesture and press 3: only the current pen/draft changes, with no style undo record or change to the previous result. Repeat with Rectangle, Line, Pen and Text, including multipoint continuation and cancelled gestures.
+- With a locked tool idle, change annotation selection through GH (including deselecting everything). The style row, caption and number-key target must agree immediately, even if no HopperDraw selection event fires. In Select with nothing selected, Edges is disabled; select a text box or arm Text and confirm its border offers Cloud S/M/L.
+- Select text together with geometry: both stroke and typography controls must remain visible in the fixed dock. Size/Bold/Italic/text colour affect only text members; number keys still target strokes. Open a text-only Box border flyout and exercise width, line type and cloud, including undo/redo and editing live text.
+- Hover the disabled Fill chip on an open line: show "Fill applies to closed shapes and text boxes" and ignore clicks. Select an open line followed by a filled rectangle: the Fill swatch must show the rectangle's fill. Place new text on both Behind wires and On top and confirm the chosen layer is retained on commit.
+- At 100/150/200/250% scaling, check full Next rectangle and Next freehand captions, mixed-selection control legibility, the lock tooltip's middle dot, and lock-dot separation from the glyph on a 240 px canvas. Open/close D D and resize repeatedly: styles and tools must appear, disappear and reposition together, with no frame showing a joined tools row alone.

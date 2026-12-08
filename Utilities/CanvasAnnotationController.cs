@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
@@ -271,12 +271,14 @@ namespace hopperdraw
             var drawing = DrawingOwner;
             StyleTarget target = null;
             if (_text != null) target = TextTarget();
-            else if (drawing != null) target = new PenTarget(drawing);
             else if (Selected.Any()) target = new SelectionTarget(Selected, Session.CurrentStyle);
+            else if (drawing != null) target = new PenTarget(drawing);
+            else if (Session.Activation.Open) target = new PenTarget(Session);
             if (target == null || target.Shapes.Length == 0) return null;
             return new StyleBarState
             {
-                Target = target, Typing = _text != null
+                Target = target, Typing = _text != null, ToolsOpen = Session.Activation.Open,
+                Caption = StyleBarState.CaptionFor(target, drawing?.DrawMode ?? -1, _text != null)
             };
         }
         // Everything that decides which bar is shown. Style values are not included: every style change goes
@@ -289,8 +291,9 @@ namespace hopperdraw
                 int hash = _text == null ? 17 : RuntimeHelpers.GetHashCode(_text);
                 hash = hash * 31 + (drawing == null ? 0 : RuntimeHelpers.GetHashCode(drawing));
                 hash = hash * 31 + (drawing?.DrawMode ?? -1);
+                hash = hash * 31 + (Session.Activation.Open ? 1 : 0);
                 hash = hash * 31 + _canvas.ClientSize.Width; hash = hash * 31 + _canvas.ClientSize.Height; hash = hash * 31 + _canvas.DeviceDpi;
-                if (_text == null && drawing == null)
+                if (_text == null)
                     foreach (var obj in Selected) hash = hash * 31 + obj.InstanceGuid.GetHashCode();
                 return hash;
             }
@@ -310,10 +313,11 @@ namespace hopperdraw
                 _barSignature = BarSignature();
                 _bar.Backdrop = CanvasBack();
                 _bar.Sync();
+                _tools?.Sync();
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine("DrawingSession style bar skipped: " + ex); }
         }
-        private void CanvasResized(object sender, EventArgs e) { QueueBar(); _tools?.Sync(); }
+        private void CanvasResized(object sender, EventArgs e) => QueueBar();
         // The custom colour dialog takes focus and clicks; neither may end the text being styled.
         private void StyleModal(bool open)
         {
@@ -384,7 +388,7 @@ namespace hopperdraw
         // Explicit state changes (tool, mode, DPI, editor) refresh hints and the stationary-pointer cursor.
         internal void FeedbackChanged()
         {
-            UpdateHints(); QueueBar(); _tools?.Sync(); _editor?.BringToFront();
+            UpdateHints(); QueueBar(); _editor?.BringToFront();
             if (_cursorRefreshPending || _canvas.IsDisposed || !_canvas.IsHandleCreated) return;
             _cursorRefreshPending = true;
             _canvas.BeginInvoke(new Action(() =>
@@ -701,7 +705,7 @@ namespace hopperdraw
             if(key==Keys.Escape && (_canvas.ActiveInteraction==null || _canvas.ActiveInteraction is AnnotationInteraction)) return ResolveEscape(hwnd);
             if(ToolShortcut.Allowed(Control.MouseButtons,_canvas.Focused,CanvasDrawingShortcut.MenuActive,_canvas.ActiveInteraction!=null,_externalDrag))
             {
-                if(Session.Activation.Route(data,Session.Eligible,Environment.TickCount,SystemInformation.DoubleClickTime,Session.ToolKey,Session.SetTool)) { FeedbackChanged(); return true; }
+                if(Session.Activation.Route(data,Session.Eligible,Environment.TickCount,SystemInformation.DoubleClickTime,Session.ToolKey,Session.RestoreTool)) { FeedbackChanged(); return true; }
                 if(RunStyleKey(data)) return true;
             }
             else Session.Activation.ResetGesture();

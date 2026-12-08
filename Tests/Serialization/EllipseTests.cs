@@ -25,11 +25,12 @@ internal static class EllipseTests
             {
                 var controller=CanvasAnnotationController.Attach(canvas); var session=controller.Session;
                 var strip=canvas.Controls.OfType<AnnotationToolStrip>().Single(); strip.Sync();
-                Program.Check(strip.Width==(int)Math.Ceiling(280*strip.S),"strip did not grow to eight cells");
+                Program.Check(strip.Width==(int)Math.Ceiling(DockLayout.Width*strip.S),"strip did not grow to eight cells");
                 var flags=BindingFlags.Instance|BindingFlags.NonPublic;
                 void Click(int index)
                 {
-                    var e=new MouseEventArgs(MouseButtons.Left,1,(int)((20+index*34)*strip.S),(int)(20*strip.S),0);
+                    var cell=DockLayout.ToolCell(index,8,strip.Width,strip.S);
+                    var e=new MouseEventArgs(MouseButtons.Left,1,(int)(cell.Left+cell.Width/2),(int)(cell.Top+cell.Height/2),0);
                     typeof(AnnotationToolStrip).GetMethod("OnMouseDown",flags).Invoke(strip,new object[]{e});
                     typeof(AnnotationToolStrip).GetMethod("OnMouseUp",flags).Invoke(strip,new object[]{e});
                 }
