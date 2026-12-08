@@ -1,6 +1,7 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Linq;
 using Grasshopper.GUI.Canvas;
 using Grasshopper.Kernel;
 namespace hopperdraw
@@ -20,6 +21,7 @@ namespace hopperdraw
         internal Color BorderColor => Color.Black;
         internal float LineThickness => 8;
         internal bool HasTool => DrawMode >= 0;
+        internal bool OnTop;
         internal bool Locked { get; private set; }
         internal int DrawMode { get; private set; } = -1;
         internal float CanvasScale => 1 / Math.Max(.01f, Canvas.Viewport.Zoom);
@@ -41,7 +43,12 @@ namespace hopperdraw
         {
             if(!DrawingTool.Valid(mode)) return;
             Activation.Remember(mode);
-            Controller.EndEditing(true); EndDraft(FinishDisposition.KeepTool); PendingCloud = 0; PendingCloudStroke = false; DrawMode=mode; Redraw();
+            Controller.EndEditing(true); EndDraft(FinishDisposition.KeepTool);
+            // Choosing a drawing tool starts the next shape; leaving a finished locked tool
+            // armed keeps its newly selected annotation as the style target until the next gesture.
+            if(mode>=0 && Canvas.Document!=null)
+                foreach(var obj in Canvas.Document.Objects.OfType<NativeShapeObject>()) obj.Attributes.Selected=false;
+            PendingCloud = 0; PendingCloudStroke = false; DrawMode=mode; Redraw();
         }
         internal void ToolKey(int mode) { if(mode>=0 && DrawMode==mode) ToggleLock(); else SetTool(mode); }
         internal void ToggleLock() { Locked=!Locked; Redraw(); }
@@ -57,7 +64,7 @@ namespace hopperdraw
             if (shape == null) return;
             ApplyPen(shape);
             if (!shape.HasPaint(BorderColor)) { Controller.Notice("Shape has no visible paint"); return; }
-            if (NativeAnnotations.Add(Canvas.Document, new[] { new NativeShapeObject(shape, Color.Black, 8) }, "Create annotation"))
+            if (NativeAnnotations.Add(Canvas.Document, new[] { new NativeShapeObject(shape, Color.Black, 8) { OnTop = OnTop } }, "Create annotation"))
             {
                 if (disposition == FinishDisposition.FollowLock) Finished(); else Redraw();
             }

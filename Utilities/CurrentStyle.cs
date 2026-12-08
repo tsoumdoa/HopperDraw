@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -74,6 +74,11 @@ namespace hopperdraw
             if (!shape.SupportsFill) { shape.FillColor = null; shape.HatchBackground = null; }
         }
 
+        internal void SetTextSize(TextStylePreset preset, double multiplier)
+        {
+            _text.StylePreset = preset; _text.SizeMultiplier = multiplier;
+            Save(); Changed?.Invoke();
+        }
         internal void Update(StyleAttribute attribute, object value, bool geometry, bool text)
         {
             if (!geometry && !text) return;

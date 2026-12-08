@@ -13,6 +13,17 @@ namespace hopperdraw
     internal sealed class StyleBarState
     {
         internal StyleTarget Target;
+        internal string Caption;
+        internal bool ToolsOpen;
+        internal static string CaptionFor(StyleTarget target, int mode, bool editing = false)
+        {
+            if (editing) return "Text";
+            if (target is PenTarget) return mode < 0 ? "Next shape" : "Next " + DrawingTool.Get(mode).Name.ToLowerInvariant();
+            var shapes = target.Shapes;
+            if (shapes.Length != 1) return shapes.Length + " shapes";
+            var shape = shapes[0];
+            return shape is TextShape ? "Text" : shape is FrameShape ? "Rectangle" : shape is EllipseShape ? "Ellipse" : shape is CurveShape ? "Curve" : "Line";
+        }
         internal bool Typing;        // a text is being typed: plain keys are text, only the Ctrl chords remain
     }
 
@@ -53,10 +64,11 @@ namespace hopperdraw
             if (text == _tip) return;
             _tip = text; _tips.SetToolTip(this, text ?? "");
         }
+        internal bool JoinTop, JoinBottom;
         protected void PaintPanel(Graphics g)
         {
             g.Clear(Backdrop); g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-            using (var path = Rounded(new RectangleF(.5f, .5f, Width - 1, Height - 1), 8 * S))
+            using (var path = Rounded(new RectangleF(.5f, JoinTop ? -8*S : .5f, Width - 1, Height - 1 + (JoinTop ? 8*S : 0) + (JoinBottom ? 8*S : 0)), 8 * S))
             using (var fill = new SolidBrush(Panel))
             using (var edge = new Pen(Edge))
             { g.FillPath(fill, path); g.DrawPath(edge, path); }
@@ -102,7 +114,7 @@ namespace hopperdraw
         internal RectangleF LegendBounds(float scale) => new RectangleF(Bounds.X, BodyBounds(scale).Bottom, Bounds.Width,
             Legend == null ? 0 : 14 * scale);
         internal bool Checked, Keep, Left;
-        internal FontStyle Style;
+        internal FontStyle Style = FontStyle.Regular;
         internal float TextSize = 12;
         internal Action Click;
         internal Action<Graphics, RectangleF> Draw;
@@ -264,10 +276,10 @@ namespace hopperdraw
     // an open text edit or cancels a draft.
     internal sealed class StyleBar : StyleSurface, IMessageFilter
     {
-        internal enum Part { Preset, Smaller, Size, Larger, Bold, Italic, TextColor, Stroke, Fill, Divider }
+        internal enum Part { Caption, Size, Width, Bold, Italic, TextColor, Stroke, Fill, Dash, Edges, Layer, Divider }
         internal sealed class Item
         {
-            internal Part Part; internal RectangleF Bounds; internal string Tip; internal bool Enabled = true;
+            internal Part Part; internal int Index; internal RectangleF Bounds; internal string Tip; internal bool Enabled = true;
         }
         private const float Pad = 4, Button = 28, Gap = 2, Inset = 12;
         private static readonly FrameShape Sample = new FrameShape();
@@ -302,6 +314,7 @@ namespace hopperdraw
                 State = null; CloseFlyout(); _items.Clear(); _hover = _pressed = null; Tip(null);
                 Visible = false; return;
             }
+            JoinBottom = state.ToolsOpen;
             Arrange();
             if (_open.HasValue)
             {
@@ -315,39 +328,40 @@ namespace hopperdraw
         private void Arrange()
         {
             float s = S; var target = State.Target;
-            // Typing retains the familiar formatting chords; canvas colors use numbers.
-            bool text = target.Texts.Length > 0, typing = State.Typing, allText = target.AllText;
-            float available = Parent.ClientSize.Width / s - 2 * Inset, x = Pad;
-            void Add(Part part, float span, string tip, bool enabled = true)
+            Bounds = new DockLayout(Parent.ClientSize, s).Style;
+            float x = 4;
+            _items.Clear();
+            void Add(Part part, float span, string tip, bool enabled = true, int index = 0)
             {
-                _items.Add(new Item { Part = part, Tip = tip, Enabled = enabled, Bounds = new RectangleF(x * s, Pad * s, span * s, Button * s) });
-                x += span + Gap;
+                _items.Add(new Item { Part = part, Index = index, Tip = tip, Enabled = enabled,
+                    Bounds = new RectangleF(x, 5, span, 28) });
+                x += span + 2;
             }
-            void Divide() { x += 3; Add(Part.Divider, 1, null); x += 3; }
-            // A narrow canvas drops the preset list. Tools live in the top strip.
-            for (int attempt = 0; ; attempt++)
+            void Divide() { Add(Part.Divider, 2, null); }
+            Add(Part.Caption, 64, null, false);
+            if (target.AllText)
             {
-                _items.Clear(); x = Pad;
-                if (text)
-                {
-                    if (attempt < 2) Add(Part.Preset, 82, "Text style");
-                    Add(Part.Smaller, 24, "Smaller text" + (typing ? " (Ctrl+,)" : ""));
-                    Add(Part.Size, 36, "Text size");
-                    Add(Part.Larger, 24, "Larger text" + (typing ? " (Ctrl+.)" : ""));
-                    Add(Part.Bold, Button, "Bold" + (typing ? " (Ctrl+B)" : ""));
-                    Add(Part.Italic, Button, "Italic" + (typing ? " (Ctrl+I)" : ""));
-                    Add(Part.TextColor, Button, "Text color" + (allText ? " (" + Keyed(StyleKeys.Digits) + " · " + Keyed("0") + " black)" : ""));
-                    Divide();
-                }
-                // Number colors apply to glyphs when only text is targeted.
-                Add(Part.Stroke, 40, allText ? "Box border" : "Stroke color " + StyleKeys.Digits + " / 0");
-                bool fill = target.FillShapes.Length > 0;
-                Add(Part.Fill, Button, !fill ? "Fill applies to closed shapes and text boxes" : "Fill color " + Keyed(StyleKeys.Digits, true) + " / " + Keyed("0",true), fill);
-                if (x - Gap + Pad <= available || attempt >= 2) break;
+                Add(Part.TextColor, 26, "Text color " + Keyed(StyleKeys.Digits)); Divide();
+                for (int i=0;i<4;i++) Add(Part.Size,24,"Text size " + StyleTarget.WidthNames[i] + " · " + StyleTarget.TextSizes[i] + " units", index:i);
+                Divide(); Add(Part.Bold,24,"Bold (Ctrl+B)"); Add(Part.Italic,24,"Italic (Ctrl+I)");
+                Divide(); Add(Part.Stroke,28,"Box border"); Add(Part.Fill,28,"Box fill");
             }
-            var host = Parent.ClientSize;
-            int width = Math.Min((int)Math.Ceiling((x - Gap + Pad) * s), Math.Max(0, host.Width)), height = (int)Math.Ceiling((Button + 2 * Pad) * s);
-            SetBounds(Math.Max(0, (host.Width - width) / 2), Math.Max(0, host.Height - height - (int)(Inset * s)), width, height);
+            else
+            {
+                Add(Part.Stroke,34,"Stroke color " + StyleKeys.Digits + " / 0");
+                Add(Part.Fill,34,"Fill color " + Keyed(StyleKeys.Digits,true),target.FillShapes.Length>0); Divide();
+                for(int i=0;i<4;i++) Add(Part.Width,26,StyleTarget.WidthNames[i] + " · " + (8*StyleTarget.Widths[i]) + " units",index:i);
+                Divide(); Add(Part.Dash,28,"Line type");
+                Add(Part.Edges,28,"Edges: Straight / Cloud",target.CloudShapes.Length>0);
+                Add(Part.Layer,28,"Layer: Behind wires / On top", target is SelectionTarget || target is PenTarget);
+            }
+            // Compact uniformly instead of dropping controls when the canvas is narrow.
+            float fit = Math.Min(s, Width / Math.Max(DockLayout.Width,x+2));
+            foreach(var item in _items)
+            {
+                var r=item.Bounds;
+                item.Bounds=new RectangleF(r.X*fit,r.Y*s,r.Width*fit,r.Height*s);
+            }
         }
 
         // A style key as it is pressed right now: on its own, or with Ctrl while a text is being typed; with
@@ -355,8 +369,8 @@ namespace hopperdraw
         private string Keyed(string keys, bool fill = false) => StyleKeys.Label(keys, State != null && State.Typing, fill);
         // The modifier of a whole section, for its heading.
         private string Held(bool fill) => State.Typing ? (fill ? "Ctrl + Shift +" : "Ctrl +") : fill ? "Shift +" : null;
-        private static bool Same(Item a, Item b) => a != null && b != null && a.Part == b.Part;
-        private Item At(Point p) => _items.FirstOrDefault(i => i.Part != Part.Divider && i.Bounds.Contains(p));
+        private static bool Same(Item a, Item b) => a != null && b != null && a.Part == b.Part && a.Index == b.Index;
+        private Item At(Point p) => _items.FirstOrDefault(i => i.Enabled && i.Part != Part.Divider && i.Bounds.Contains(p));
         protected override void OnMouseMove(MouseEventArgs e)
         {
             var item = At(e.Location);
@@ -382,12 +396,13 @@ namespace hopperdraw
             var target = State.Target;
             switch (item.Part)
             {
-                case Part.Smaller: target.StepSize(-1); break;
-                case Part.Larger: target.StepSize(1); break;
+                case Part.Size: target.TextSize(item.Index); break;
+                case Part.Width: target.StrokeWidth(StyleTarget.Widths[item.Index]); break;
+                case Part.Layer: target.ToggleLayer(); break;
                 case Part.Bold: target.ToggleBold(); break;
                 case Part.Italic: target.ToggleItalic(); break;
-                case Part.Preset:
-                case Part.Size:
+                case Part.Dash:
+                case Part.Edges:
                 case Part.TextColor:
                 case Part.Stroke:
                 case Part.Fill:
@@ -425,12 +440,12 @@ namespace hopperdraw
         private void ShowFlyout(Item item)
         {
             var target = State.Target;
-            float inner = Math.Min(item.Part == Part.Preset ? 132 : 192, Math.Max(24, Parent.ClientSize.Width / S - 2 * FlyoutLayout.Pad));
+            float inner = Math.Min(192, Math.Max(24, Parent.ClientSize.Width / S - 2 * FlyoutLayout.Pad));
             var layout = new FlyoutLayout(S, inner);
             switch (item.Part)
             {
-                case Part.Preset: BuildPresets(layout, target); break;
-                case Part.Size: BuildSizes(layout, target); break;
+                case Part.Dash: BuildDash(layout, target); break;
+                case Part.Edges: BuildEdges(layout, target); break;
                 case Part.TextColor: BuildTextColor(layout, target); break;
                 case Part.Stroke: BuildStroke(layout, target); break;
                 case Part.Fill: BuildFill(layout, target); break;
@@ -510,22 +525,14 @@ namespace hopperdraw
             bool keyed = !target.AllText && !State.Typing;
             layout.Heading("Color");
             ColorCells(layout, target, true, false, keyed, target.StrokeNone, hidden, live && sameColor, color, target.StrokeColor);
-            layout.Heading("Thickness");
-            bool sameWidth = StyleTarget.Uniform(shapes, x => x.ThicknessMultiplier, out float width);
-            for (int i = 0; i < StyleTarget.Widths.Length; i++)
-            {
-                float v = StyleTarget.Widths[i]; var cell = layout.Add(layout.Share(4), 36);
-                string widthName = StyleTarget.WidthNames[i];
-                cell.Draw = (g, r) =>
-                {
-                    LineSample(g, new RectangleF(r.Left, r.Top, r.Width, 15 * s), Ink, SampleWidth(v) * s, DashStyle.Solid, s);
-                    using (var brush = new SolidBrush(Ink))
-                    using (var format = new StringFormat { Alignment = StringAlignment.Center })
-                        g.DrawString(widthName, UiFont(FontStyle.Regular, 10), brush, new RectangleF(r.Left, r.Top + 20 * s, r.Width, 14 * s), format);
-                };
-                cell.Tip = StyleTarget.WidthNames[i] + " \u00B7 " + (8 * v).ToString("0", CultureInfo.InvariantCulture) + " units"; cell.Checked = live && sameWidth && width == v; cell.Keep = true;
-                cell.Click = () => target.StrokeWidth(v);
-            }
+            var reset = layout.Add(layout.Share(1), 24);
+            reset.Text = "Reset style"; reset.Tip = "Restore the style for new shapes; keep the selection unchanged";
+            reset.Click = target.ResetStyle;
+        }
+        private void BuildDash(FlyoutLayout layout, StyleTarget target)
+        {
+            var shapes=target.Shapes; float s=S;
+            bool live=StyleTarget.Uniform(shapes,x=>x.StrokeVisible,out bool visible) && visible;
             layout.Heading("Line type");
             bool sameDash = StyleTarget.Uniform(shapes, x => x.LineType, out DashStyle dash);
             for (int i = 0; i < AnnotationMenuBuilder.DashNames.Length; i++)
@@ -535,6 +542,10 @@ namespace hopperdraw
                 cell.Click = () => target.StrokeDash(v);
                 cell.Draw = (g, r) => LineSample(g, r, Ink, 2 * s, v, s);
             }
+        }
+        private void BuildEdges(FlyoutLayout layout, StyleTarget target)
+        {
+            float s=S;
             var clouds = target.CloudShapes;
             layout.Heading("Cloud");
             bool sameCloud = StyleTarget.Uniform(clouds, x => x.CloudSize, out double cloud);
@@ -558,9 +569,6 @@ namespace hopperdraw
                         g.DrawString(label, UiFont(FontStyle.Regular, 10), brush, new RectangleF(r.Left,r.Top+23*s,r.Width,13*s), format);
                 };
             }
-            var reset = layout.Add(layout.Share(1), 24);
-            reset.Text = "Reset style"; reset.Tip = "Restore the style for new shapes; keep the selection unchanged";
-            reset.Click = target.ResetStyle;
         }
         private void BuildFill(FlyoutLayout layout, StyleTarget target)
         {
@@ -594,30 +602,6 @@ namespace hopperdraw
             layout.Heading("Text color", keyed ? Held(false) : null);
             ColorCells(layout, target, false, false, keyed, null, false, same, color, target.TextColor);
         }
-        private void BuildPresets(FlyoutLayout layout, StyleTarget target)
-        {
-            bool same = StyleTarget.Uniform(target.Texts, t => t.StylePreset, out TextStylePreset preset);
-            for (int i = 0; i < StyleTarget.Presets.Length; i++)
-            {
-                var v = StyleTarget.Presets[i]; var cell = layout.Add(layout.Inner, 30);
-                cell.Text = v.ToString(); cell.Left = true; cell.Checked = same && preset == v;
-                cell.Style = v == TextStylePreset.Title ? FontStyle.Bold : FontStyle.Regular;
-                cell.TextSize = v == TextStylePreset.Title ? 16 : v == TextStylePreset.Subtitle ? 14 : 12;
-                cell.Click = () => target.Preset(v);
-            }
-        }
-        private void BuildSizes(FlyoutLayout layout, StyleTarget target)
-        {
-            bool same = StyleTarget.Uniform(target.Texts, t => t.SizeMultiplier, out double size);
-            layout.Heading("Text size");
-            for (int i = 0; i < StyleTarget.Sizes.Length; i++)
-            {
-                double v = StyleTarget.Sizes[i]; var cell = layout.Add(layout.Share(StyleTarget.Sizes.Length), 24);
-                cell.Text = v.ToString("0.##", CultureInfo.InvariantCulture); cell.Tip = cell.Text + "x"; cell.TextSize = 10;
-                cell.Checked = same && size == v; cell.Keep = true; cell.Click = () => target.Size(v);
-            }
-        }
-
         private static float SampleWidth(float multiplier) => Math.Min(6, Math.Max(.7f, multiplier * 1.4f));
         private static bool Light(Color color) => color.A < 60 || (color.R * 299 + color.G * 587 + color.B * 114) / 1000 > 215;
         private static void Swatch(Graphics g, RectangleF r, Color color, float s)
@@ -674,84 +658,70 @@ namespace hopperdraw
         {
             PaintPanel(e.Graphics);
             if (State == null) return;
-            foreach (var item in _items) PaintItem(e.Graphics, item);
+            float fit=Math.Min(1,Width/(DockLayout.Width*S));
+            var saved=e.Graphics.Save();
+            e.Graphics.TranslateTransform(0,Height*(1-fit)/2);
+            e.Graphics.ScaleTransform(fit,fit);
+            foreach (var item in _items) PaintItem(e.Graphics, item, fit);
+            e.Graphics.Restore(saved);
         }
-        private void PaintItem(Graphics g, Item item)
+        internal bool Checked(Item item)
         {
-            float s = S; var b = item.Bounds; var target = State.Target; var texts = target.Texts;
-            if (item.Part == Part.Divider)
+            var target=State.Target;
+            switch(item.Part)
             {
-                using (var line = new Pen(Color.FromArgb(40, 0, 0, 0))) g.DrawLine(line, b.Left, b.Top + 5 * s, b.Left, b.Bottom - 5 * s);
-                return;
+                case Part.Width: return StyleTarget.Uniform(target.Shapes,t=>t.ThicknessMultiplier,out float width) && width==StyleTarget.Widths[item.Index];
+                case Part.Size: return StyleTarget.Uniform(target.Texts,t=>TextLayoutService.Em(t),out float size) && Math.Abs(size-StyleTarget.TextSizes[item.Index])<.01;
+                case Part.Bold: return StyleTarget.Uniform(target.Texts,t=>t.Bold,out bool bold) && bold;
+                case Part.Italic: return StyleTarget.Uniform(target.Texts,t=>t.Italic,out bool italic) && italic;
+                case Part.Layer: return target.OnTop==true;
+                default: return _open==item.Part;
             }
-            bool on = item.Part == Part.Bold ? StyleTarget.Uniform(texts, t => t.Bold, out bool bold) && bold
-                : item.Part == Part.Italic ? StyleTarget.Uniform(texts, t => t.Italic, out bool italic) && italic
-                : _open == item.Part;
-            bool pressed = Same(item, _pressed), hot = item.Enabled && (pressed || Same(item, _hover));
-            if (on) FillRounded(g, b, 5 * s, AccentFill);
-            else if (hot) FillRounded(g, b, 5 * s, pressed ? Down : Hot);
-            var ink = !item.Enabled ? Faint : on ? Accent : Ink;
-            float cx = b.Left + b.Width / 2, cy = b.Top + b.Height / 2;
-            using (var brush = new SolidBrush(ink))
-            using (var muted = new SolidBrush(Muted))
-            using (var pen = new Pen(ink, 1.5f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-            using (var centre = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
-                switch (item.Part)
+        }
+        private void PaintItem(Graphics g, Item item, float fit)
+        {
+            float s=S; var b=new RectangleF(item.Bounds.X/fit,5*S,item.Bounds.Width/fit,28*S); var target=State.Target;
+            if(item.Part==Part.Divider)
+            { using(var line=new Pen(Edge)) g.DrawLine(line,b.Left,b.Top+5*s,b.Left,b.Bottom-5*s); return; }
+            bool on=Checked(item), pressed=Same(item,_pressed);
+            if(on) FillRounded(g,b,4*s,AccentFill);
+            else if(item.Enabled && (pressed || Same(item,_hover))) FillRounded(g,b,4*s,pressed?Down:Hot);
+            Color ink=item.Part==Part.Caption ? Muted : !item.Enabled ? Faint : on ? Accent : Ink;
+            using(var brush=new SolidBrush(ink))
+            using(var pen=new Pen(ink,1.3f*s))
+            using(var centre=new StringFormat { Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center,FormatFlags=StringFormatFlags.NoWrap,Trimming=StringTrimming.EllipsisCharacter })
+            {
+                float cx=b.Left+b.Width/2,cy=b.Top+b.Height/2;
+                switch(item.Part)
                 {
-                    case Part.Preset:
-                        string name = StyleTarget.Uniform(texts, t => t.StylePreset, out TextStylePreset preset) ? preset.ToString() : "Mixed";
-                        using (var left = new StringFormat { LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter })
-                            g.DrawString(name, UiFont(), brush, new RectangleF(b.Left + 8 * s, b.Top, b.Width - 24 * s, b.Height), left);
-                        using (var chevron = new Pen(Muted, 1.3f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
-                            g.DrawLines(chevron, new[] { new PointF(b.Right - 15 * s, cy - 1.5f * s), new PointF(b.Right - 11.5f * s, cy + 2 * s), new PointF(b.Right - 8 * s, cy - 1.5f * s) });
-                        break;
-                    case Part.Smaller:
-                        g.DrawLine(pen, cx - 4 * s, cy, cx + 4 * s, cy);
-                        break;
-                    case Part.Larger:
-                        g.DrawLine(pen, cx - 4 * s, cy, cx + 4 * s, cy); g.DrawLine(pen, cx, cy - 4 * s, cx, cy + 4 * s);
-                        break;
-                    case Part.Size:
-                        string size = StyleTarget.Uniform(texts, t => t.SizeMultiplier, out double multiplier)
-                            ? multiplier.ToString("0.##", CultureInfo.InvariantCulture) + "x" : "–";
-                        g.DrawString(size, UiFont(FontStyle.Regular, 11), brush, b, centre);
-                        break;
-                    case Part.Bold:
-                        g.DrawString("B", UiFont(FontStyle.Bold, 14), brush, b, centre);
-                        break;
-                    case Part.Italic:
-                        g.DrawString("I", UiFont(FontStyle.Italic, 14), brush, b, centre);
-                        break;
+                    case Part.Caption: g.DrawString(State.Caption ?? CaptionForTarget(),UiFont(FontStyle.Regular,10),brush,b,centre); break;
+                    case Part.Size: g.DrawString(StyleTarget.WidthNames[item.Index],UiFont(FontStyle.Regular,11),brush,b,centre); break;
+                    case Part.Width: LineSample(g,b,ink,new[]{1.5f,2.5f,4,6}[item.Index]*s,DashStyle.Solid,s); break;
+                    case Part.Bold: g.DrawString("B",UiFont(FontStyle.Bold,14),brush,b,centre); break;
+                    case Part.Italic: g.DrawString("I",UiFont(FontStyle.Italic,14),brush,b,centre); break;
                     case Part.TextColor:
-                        g.DrawString("A", UiFont(FontStyle.Regular, 13), brush, new RectangleF(b.Left, b.Top - 2 * s, b.Width, b.Height), centre);
-                        var colour = texts.Length > 0 ? texts[0].TextColorOverride ?? target.Basis : target.Basis;
-                        var bar = new RectangleF(cx - 7 * s, b.Bottom - 8 * s, 14 * s, 3.5f * s);
-                        using (var fill = new SolidBrush(colour)) g.FillRectangle(fill, bar);
-                        if (Light(colour)) using (var edge = new Pen(Color.FromArgb(110, 0, 0, 0))) g.DrawRectangle(edge, bar.X, bar.Y, bar.Width, bar.Height);
+                        g.DrawString("A",UiFont(FontStyle.Regular,13),brush,b,centre);
+                        using(var color=new SolidBrush(target.Texts[0].TextColorOverride ?? target.Basis)) g.FillRectangle(color,cx-6*s,b.Bottom-5*s,12*s,3*s);
                         break;
                     case Part.Stroke:
-                        var stroke = target.Shapes.FirstOrDefault();
-                        if (stroke == null) break;
-                        if (!stroke.StrokeVisible)
-                            using (var none = new Pen(Muted, 1.3f * s)) { g.DrawEllipse(none, cx - 6 * s, cy - 6 * s, 12 * s, 12 * s); g.DrawLine(none, cx - 4.2f * s, cy + 4.2f * s, cx + 4.2f * s, cy - 4.2f * s); }
-                        else LineSample(g, b, stroke.OverrideColor ?? target.Basis, SampleWidth(stroke.ThicknessMultiplier) * s, stroke.LineType, s);
-                        break;
                     case Part.Fill:
-                        var box = Centered(b, 16 * s, 16 * s); var filled = target.FillShapes.FirstOrDefault();
-                        if (filled != null && filled.FillColor.HasValue)
-                        {
-                            g.FillRectangle(Brushes.White, box); FillSample(g, box, filled, .4 * s);
-                            using (var edge = new Pen(Color.FromArgb(110, 0, 0, 0))) g.DrawRectangle(edge, box.X, box.Y, box.Width, box.Height);
-                        }
-                        else
-                            using (var edge = new Pen(item.Enabled ? Muted : Faint, 1.3f * s))
-                            { g.DrawRectangle(edge, box.X, box.Y, box.Width, box.Height); g.DrawLine(edge, box.Left, box.Bottom, box.Right, box.Top); }
+                        var shape=target.Shapes.FirstOrDefault(); if(shape==null) break;
+                        bool fill=item.Part==Part.Fill;
+                        var colorValue=fill ? shape.FillColor : shape.StrokeVisible ? shape.OverrideColor ?? target.Basis : (Color?)null;
+                        var box=new RectangleF(b.Left+5*s,cy-6*s,12*s,12*s);
+                        if(colorValue.HasValue) Swatch(g,RectangleF.Inflate(box,3*s,3*s),colorValue.Value,s);
+                        else NoneSwatch(g,RectangleF.Inflate(box,3*s,3*s),s);
+                        g.DrawLines(pen,new[]{new PointF(b.Right-9*s,cy-2*s),new PointF(b.Right-6*s,cy+1*s),new PointF(b.Right-3*s,cy-2*s)});
                         break;
-                    case Part.Divider:
-                        break;
-                    default: throw new ArgumentOutOfRangeException(nameof(item));
+                    case Part.Dash:
+                        LineSample(g,b,ink,1.5f*s,target.Shapes[0].LineType,s); break;
+                    case Part.Edges: ToolGlyph.Draw(g,2,Centered(b,16*s,16*s),ink,1.3f*s); break;
+                    case Part.Layer:
+                        g.DrawRectangle(pen,cx-7*s,cy-5*s,10*s,7*s); g.DrawRectangle(pen,cx-3*s,cy-1*s,10*s,7*s); break;
                 }
+            }
         }
+        private string CaptionForTarget() => StyleBarState.CaptionFor(State.Target,(State.Target as PenTarget)?.Owner.DrawMode ?? -1,State.Typing);
         protected override void Dispose(bool disposing)
         {
             if (disposing)

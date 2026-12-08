@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -251,10 +251,9 @@ internal static class CurrentStyleTests
             using (var host = new Control { Size = new Size(900, 800) }) using (var bar = new StyleBar())
             {
                 bar.Attach(host); bar.Source = () => new StyleBarState { Target = target }; bar.Sync();
-                bar.Activate(bar.Items.Single(i => i.Part == StyleBar.Part.Stroke));
-                var cells = bar.Flyout.Cells.Where(c => c.Tip != null && c.Tip.EndsWith(" units")).ToArray();
+                var cells = bar.Items.Where(c => c.Part == StyleBar.Part.Width).ToArray();
                 Program.Check(cells.Length == 4, "bar width count");
-                for (int i = 0; i < cells.Length; i++) { bar.Choose(cells[i]); Program.Check(shape.Shape.ThicknessMultiplier == StyleTarget.Widths[i] && current.GeometrySample().ThicknessMultiplier == StyleTarget.Widths[i], "bar width did not write through"); }
+                for (int i = 0; i < cells.Length; i++) { bar.Activate(cells[i]); Program.Check(shape.Shape.ThicknessMultiplier == StyleTarget.Widths[i] && current.GeometrySample().ThicknessMultiplier == StyleTarget.Widths[i], "bar width did not write through"); }
             }
             using (var menu = new ContextMenuStrip())
             {

@@ -1,4 +1,4 @@
-﻿<picture>
+<picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
   <img src="docs/images/logo.svg" alt="HopperDraw logo: a hand-drawn box with a red arrow" width="72">
 </picture>
@@ -57,12 +57,21 @@ in the annotation's context menu. Components, parameters and grips win picks.
 With an enabled Hopper Draw component present, select annotations to edit their
 vertices/endpoints or text-width handles, even while the strip is closed.
 Double-click a text outline or choose **Edit text** from its context menu.
-The bottom style bar and annotation context menus edit selected annotations;
-selected GH groups are not expanded into style targets. While a tool is active,
-the style bar edits its session pen. **Use selection style for drawing** copies an agreed selection style. Number keys 1-9 / 0 set stroke or text color; Shift
+The fixed-width bottom dock has styles above tools, with a caption naming the
+current target. Styles stay visible in Select; with the strip closed, selecting
+annotations shows just the style row in the same place. Flyouts open upward and
+scroll when needed. Inline S/M/L/XL chips set stroke widths to 2/4/8/16 units;
+text size chips set 16/28/48/72 units, alongside Bold, Italic and box border/fill.
+The layer chip switches selected annotations or the next shape between Behind
+wires and On top. A dot marks the locked tool. Hints stay above the dock while
+a draft is in progress.
 
-sets fill. With an enabled component, these keys also restyle selected annotations
-while the strip is closed. Pens are session-only; defaults are black and 8 units.
+Style changes also update the current style for the next shape, persisted per
+user across sessions. Selecting an older annotation does not change it. Ink is
+shared by geometry and text; text formatting and box styles stay specific to
+text. Number keys 1–9 / 0 set stroke or text color; Shift sets fill. These keys
+also restyle selected annotations with the strip closed. Default stroke is M,
+4 units. Reset style restores defaults without altering selected annotations.
 Styles include architectural hatches, revision clouds and text borders/fills.
 Each change has one GH undo record; cancelled handles restore the original.
 Custom front/back commands were removed because GH arrangement has no undo.

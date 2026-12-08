@@ -1,0 +1,27 @@
+using System;
+using System.Drawing;
+
+namespace hopperdraw
+{
+    // Shared device-pixel layout. Reserve the tools slot even when only styles are visible.
+    internal sealed class DockLayout
+    {
+        internal const float Width = 388, StyleHeight = 38, ToolsHeight = 42, Inset = 12;
+        internal readonly Rectangle Style, Tools;
+        internal DockLayout(Size canvas, float scale)
+        {
+            int width = Math.Min(canvas.Width, (int)Math.Ceiling(Width * scale));
+            int x = Math.Max(0, (canvas.Width - width) / 2);
+            int toolsHeight = (int)Math.Ceiling(ToolsHeight * scale), styleHeight = (int)Math.Ceiling(StyleHeight * scale);
+            int top = Math.Max(0, canvas.Height - (int)(Inset * scale) - toolsHeight - styleHeight);
+            Style = new Rectangle(x, top, width, Math.Min(styleHeight, Math.Max(0, canvas.Height - top)));
+            Tools = new Rectangle(x, Style.Bottom, width, Math.Min(toolsHeight, Math.Max(0, canvas.Height - Style.Bottom)));
+        }
+        // Centre a fixed set of cells, with uniform compression on narrow canvases.
+        internal static RectangleF ToolCell(int index, int count, float width, float scale)
+        {
+            float step = Math.Min(38 * scale, width / count), left = (width - step * count) / 2;
+            return new RectangleF(left + index * step + scale, 4 * scale, Math.Max(0, step - 2 * scale), 34 * scale);
+        }
+    }
+}

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
@@ -271,12 +271,14 @@ namespace hopperdraw
             var drawing = DrawingOwner;
             StyleTarget target = null;
             if (_text != null) target = TextTarget();
-            else if (drawing != null) target = new PenTarget(drawing);
             else if (Selected.Any()) target = new SelectionTarget(Selected, Session.CurrentStyle);
+            else if (drawing != null) target = new PenTarget(drawing);
+            else if (Session.Activation.Open) target = new PenTarget(Session);
             if (target == null || target.Shapes.Length == 0) return null;
             return new StyleBarState
             {
-                Target = target, Typing = _text != null
+                Target = target, Typing = _text != null, ToolsOpen = Session.Activation.Open,
+                Caption = StyleBarState.CaptionFor(target, drawing?.DrawMode ?? -1, _text != null)
             };
         }
         // Everything that decides which bar is shown. Style values are not included: every style change goes
@@ -289,6 +291,7 @@ namespace hopperdraw
                 int hash = _text == null ? 17 : RuntimeHelpers.GetHashCode(_text);
                 hash = hash * 31 + (drawing == null ? 0 : RuntimeHelpers.GetHashCode(drawing));
                 hash = hash * 31 + (drawing?.DrawMode ?? -1);
+                hash = hash * 31 + (Session.Activation.Open ? 1 : 0);
                 hash = hash * 31 + _canvas.ClientSize.Width; hash = hash * 31 + _canvas.ClientSize.Height; hash = hash * 31 + _canvas.DeviceDpi;
                 if (_text == null && drawing == null)
                     foreach (var obj in Selected) hash = hash * 31 + obj.InstanceGuid.GetHashCode();
