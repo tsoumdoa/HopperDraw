@@ -1,5 +1,15 @@
 # Live checks
 
+## PR 6: text handles and selection chrome
+
+- Select auto-width and wrapped text with single/multiple paragraphs, bold/italic, each preset and a non-preset size. Drag all four corners larger and smaller: font and wrapped width scale together, line breaks hold, the opposite corner stays fixed, and the anchor follows left/top resizing. Reopen Edit text immediately after each corner drag: editor placement and font must follow the new anchor and size.
+- Drag the left/right side handles: only wrap width changes, with the opposite side fixed and no font-size change. The left side moves the anchor. Check the minimum width and auto-width text becoming wrapped. Double-click either side to restore auto width without opening the editor; text-body double-click still edits. No top/bottom handles appear.
+- Check continuous corner sizes with the dock's S/M/L/XL text chips: in-between sizes check no chip; choosing a chip still sets its exact size. Open old GH/GHX texts with fractional sizes: font, anchor, wrap width, line breaks and paint remain unchanged until edited.
+- For all six text handles and frame/ellipse/line/curve/polyline handles, drag through several mouse moves then release: exactly one undo record, with exact undo/redo of font, box and anchor. A click with no drag adds no undo. During a drag, Escape and Alt+Tab/focus loss restore everything and add no record; a later mouse-up does nothing. Repeat side double-click auto width and undo/redo. Save/reopen after resizing.
+- At 100%, 150%, 200% and 250% Windows DPI, with canvas zoom 25%, 100% and 200%, check 8-logical-pixel handles and hit radii, a 1-logical-pixel blue (#0078D7) box outside painted bounds, white slightly rounded handles with blue borders, and no white halo/green selection dashes. Test a thick stroke, green shape, hidden stroke, text border/fill, cloud, ellipse, horizontal line and offscreen/cropped selection. Move GH between displays with different DPI while selected.
+- Corners show matching diagonal resize cursors, text sides horizontal; line/curve vertices show a crosshair and body dragging keeps GH's move behavior. Box/text handles sit on the blue box; vertex-based line/curve/polyline handles remain on their editable vertices.
+- GH window/crossing selection, body movement, group selection and component/grip priority remain unchanged. Repeat with the strip closed and with no enabler (blue selection box, no edit handles), Behind wires and On top, and GH image capture/export.
+
 ## PR 3: palette
 
 - In the stroke, text-colour and fill flyouts and context menus, check all eleven swatches in order: Black, Red, Magenta, Blue, Green, Orange, Yellow, Cyan, Purple, Grey, White. Fill tints must match their ink hues; check the six strong "As ink" hatch choices too.

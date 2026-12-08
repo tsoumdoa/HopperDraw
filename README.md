@@ -60,7 +60,13 @@ selection rectangle can start inside a backdrop. Choose Behind wires / On top
 in the annotation's context menu. Components, parameters and grips win picks.
 
 With an enabled Hopper Draw component present, select annotations to edit their
-vertices/endpoints or text-width handles, even while the strip is closed.
+vertices/endpoints or text handles, even while the strip is closed. Text has four
+corner handles that scale its font and wrapped box about the opposite corner,
+plus left/right handles that change wrap width without changing the font.
+Double-click either side handle to restore auto width. Corner sizes use 0.05
+multiplier steps; saved typography keeps its original precision.
+Selections have a thin blue box; white/blue handles and their hit targets scale
+with display DPI. Corners show diagonal resize cursors, text sides horizontal.
 Double-click a text outline or choose **Edit text** from its context menu.
 The fixed-width bottom dock has styles above tools, with a caption naming the
 current target. Styles stay visible in Select; with the strip closed, selecting
@@ -78,7 +84,8 @@ text. Number keys 1–9 / 0 set stroke or text color; Shift sets fill. These key
 also restyle selected annotations with the strip closed. Default stroke is M,
 4 units. Reset style restores defaults without altering selected annotations.
 Styles include architectural hatches, revision clouds and text borders/fills.
-Each change has one GH undo record; cancelled handles restore the original.
+Each change has one GH undo record; each handle drag records once on release.
+Escape or focus loss during a handle drag restores the original without an undo record.
 Custom front/back commands were removed because GH arrangement has no undo.
 
 ## Compatibility

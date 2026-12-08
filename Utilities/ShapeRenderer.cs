@@ -60,14 +60,20 @@ namespace hopperdraw
         internal static void Outline(Graphics g, DrawShape shape, bool selected, float scale)
         {
             if (shape is OpaqueShape || Editing(shape)) return;
+            if (selected)
+            {
+                var box = SelectionChrome.Bounds(shape,scale);
+                using(var pen=new Pen(SelectionChrome.Blue,SelectionChrome.OutlineWidth(scale)))
+                    g.DrawRectangle(pen,box.X,box.Y,box.Width,box.Height);
+                return;
+            }
             using(var boundary=AnnotationGeometry.Boundary(shape))
             {
                 if(boundary.PointCount==0) return;
-                if(selected) using(var halo=new Pen(Color.White,4*scale)) g.DrawPath(halo,boundary);
                 bool ghost=!shape.StrokeVisible && !shape.VisibleFill;
-                using(var pen=new Pen(selected ? Color.FromArgb(20,150,70) : Color.FromArgb(110,30,150,80),(selected?2:ghost?1:3)*scale))
+                using(var pen=new Pen(Color.FromArgb(110,30,150,80),(ghost?1:3)*scale))
                 {
-                    if(selected || ghost) pen.DashStyle=System.Drawing.Drawing2D.DashStyle.Dash;
+                    if(ghost) pen.DashStyle=System.Drawing.Drawing2D.DashStyle.Dash;
                     g.DrawPath(pen,boundary);
                 }
             }
@@ -78,23 +84,35 @@ namespace hopperdraw
             try
             {
                 if (Editing(shape)) return;
-                var points = shape.EditHandles;
+                var points = SelectionChrome.Handles(shape,scale);
                 if (!ValidPoints(points)) return;
-                float size = 8 * scale;
+                if (drawOutline) Outline(graphics,shape,selected,scale);
+                float size = SelectionChrome.HandleSize(scale);
                 using (var brush = new SolidBrush(selected ? Color.White : Color.FromArgb(100, 0, 120, 215)))
-                using (var pen = new Pen(Color.FromArgb(200, 0, 120, 215), 2 * scale))
+                using (var pen = new Pen(SelectionChrome.Blue, SelectionChrome.OutlineWidth(scale)))
                 {
                     for (int i = 0; i < points.Length; i++)
                     {
                         if (!selected && i != hoveredPoint) continue;
                         var pt = points[i];
-                        graphics.FillRectangle(brush, pt.X - size / 2, pt.Y - size / 2, size, size);
-                        graphics.DrawRectangle(pen, pt.X - size / 2, pt.Y - size / 2, size, size);
+                        using(var path=RoundedHandle(new RectangleF(pt.X-size/2,pt.Y-size/2,size,size),2*scale))
+                        {
+                            graphics.FillPath(brush,path);
+                            graphics.DrawPath(pen,path);
+                        }
                     }
-                    if (drawOutline) Outline(graphics,shape,selected,scale);
                 }
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine("HopperDraw handles skipped: " + ex.Message); }
+        }
+        private static System.Drawing.Drawing2D.GraphicsPath RoundedHandle(RectangleF box,float diameter)
+        {
+            var path=new System.Drawing.Drawing2D.GraphicsPath();
+            path.AddArc(box.Left,box.Top,diameter,diameter,180,90);
+            path.AddArc(box.Right-diameter,box.Top,diameter,diameter,270,90);
+            path.AddArc(box.Right-diameter,box.Bottom-diameter,diameter,diameter,0,90);
+            path.AddArc(box.Left,box.Bottom-diameter,diameter,diameter,90,90);
+            path.CloseFigure(); return path;
         }
     }
 }

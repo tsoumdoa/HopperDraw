@@ -24,6 +24,8 @@ internal static class NativeShapeTests
         { FillColor = Color.LightBlue, FillOpacity = .5, OverrideColor = Color.DarkBlue, ThicknessMultiplier = 1.5f };
     private static NativeShapeObject Native(DrawShape shape = null) => new NativeShapeObject(shape ?? Frame(), Color.Black, 8);
     private static NativeShapeAttributes Attr(NativeShapeObject shape) => (NativeShapeAttributes)shape.Attributes;
+    // Earlier UI tests can make the process DPI-aware, so new bitmaps pick up the screen DPI; pin 96 for tolerance checks.
+    private static Bitmap Dpi96(Bitmap bitmap) { bitmap.SetResolution(96, 96); return bitmap; }
 
     internal static void Run()
     {
@@ -155,7 +157,7 @@ internal static class NativeShapeTests
         Program.Test("native layer pick rules, zoom tolerance, stroke bounds and render channels", () =>
         {
             var shape = Native(); var attributes = Attr(shape);
-            using (var bitmap = new Bitmap(300, 300))
+            using (var bitmap = Dpi96(new Bitmap(300, 300)))
             using (var graphics = Graphics.FromImage(bitmap))
             {
                 foreach (float zoom in new[] { 1f, .25f })

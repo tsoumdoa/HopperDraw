@@ -9,7 +9,7 @@ using Grasshopper.Kernel.Undo;
 using Rhino.Geometry;
 namespace hopperdraw
 {
-    // Captures drawing and selected vertex/text-width handles only; body dragging is always GH's.
+    // Captures drawing and selected geometry/text handles only; body dragging is always GH's.
     internal sealed class AnnotationInteraction : GH_AbstractInteraction
     {
         private readonly CanvasAnnotationController _controller;
@@ -19,7 +19,7 @@ namespace hopperdraw
         private readonly DrawShape _before;
         private readonly Grasshopper.Kernel.GH_Document _document;
         private readonly NativeShapeUndoAction _undo;
-        private bool _done,_down,_autoPan,_doubleClick;
+        private bool _done,_down,_autoPan,_doubleClick,_autoWidth;
         private readonly GH_CanvasMouseEvent _press;
         private bool Context => _press.Button==MouseButtons.Right;
         private DrawShape _pendingShape;
@@ -35,6 +35,13 @@ namespace hopperdraw
         {
             if(_down || _done) return GH_ObjectResponse.Handled; _down=true;
             _doubleClick=e.Clicks>=2;
+            if(_object!=null) _controller.AssignCursor(SelectionChrome.CursorFor(_before,_handle));
+            if(!Context && _object!=null && _doubleClick && _before is TextShape && TextShape.IsSideHandle(_handle))
+            {
+                _autoWidth=true;
+                var proposal=(TextShape)ShapeSnapshot.Clone(_before); proposal.AutoWidth(_handle);
+                _object.ReplaceShape(proposal,false);
+            }
             if(!Context && _object==null && e.Clicks<2)
             {
                 _session.BeginDraft();
@@ -46,6 +53,7 @@ namespace hopperdraw
         public override GH_ObjectResponse RespondToMouseMove(GH_Canvas sender,GH_CanvasMouseEvent e)
         {
             if(_done) return GH_ObjectResponse.Handled;
+            if(_autoWidth) return GH_ObjectResponse.Handled;
             if(Context)
             {
                 if(AnnotationDraft.Moved(ControlPointDown,e.ControlLocation,SystemInformation.DragSize))
@@ -59,12 +67,24 @@ namespace hopperdraw
             if(!_autoPan && AnnotationDraft.Moved(ControlPointDown,e.ControlLocation,SystemInformation.DragSize)) { sender.StartAutoPan(); _autoPan=true; }
             if(_object!=null)
             {
-                var proposal=Edit(_before,_handle,P(e.CanvasLocation),Shift);
+                // Chrome sits outside the geometry and the press can be anywhere in the hit target.
+                // Apply the pointer delta to the original handle so neither causes an initial jump.
+                var origin=_before is FrameShape ? VisualCorner(_before.GetPoints(),_handle) : _before.EditHandles[_handle];
+                var point=new Point3d(origin.X+((double)e.CanvasLocation.X-_press.CanvasLocation.X),origin.Y+((double)e.CanvasLocation.Y-_press.CanvasLocation.Y),0);
+                // A stationary side press must not turn auto width into a wrapped box. Returning
+                // to the press also restores archived sizes that are between quantisation steps.
+                var proposal=e.CanvasLocation==_press.CanvasLocation ? ShapeSnapshot.Clone(_before) : Edit(_before,_handle,point,Shift);
                 if(ShapeRenderer.ValidPoints(proposal.GetPoints()) && (!(proposal is TextShape t) || !t.BoxWidth.HasValue || TextShape.ValidBox(t.Anchor.X,t.BoxWidth.Value))) _object.ReplaceShape(proposal, false);
             }
             else if(_session.Draft.Held)
                 _session.Draft.Sample(P(e.CanvasLocation),sender.Viewport.ProjectPoint(_session.Draft.Points.Last().ToPointF()),e.ControlLocation);
             sender.Invalidate(); return GH_ObjectResponse.Handled;
+        }
+        // 0 top-left, 1 top-right, 2 bottom-right, 3 bottom-left of the points' bounding box (canvas Y down).
+        internal static PointF VisualCorner(PointF[] points,int corner)
+        {
+            float l=points.Min(q=>q.X),r=points.Max(q=>q.X),t=points.Min(q=>q.Y),b=points.Max(q=>q.Y);
+            return new PointF(corner==0 || corner==3 ? l : r, corner<2 ? t : b);
         }
         internal static DrawShape Edit(DrawShape before,int handle,Point3d point,bool shift)
         {
@@ -78,7 +98,9 @@ namespace hopperdraw
             }
             else if(proposal is FrameShape frame)
             {
-                var fixedPoint=points[(handle+2)%4]; var a=P(fixedPoint);
+                // Chrome handles are numbered by screen corner; a frame drawn in any direction (or
+                // loaded unsorted) stores its corners in drag order, so map through the sorted box.
+                var fixedPoint=VisualCorner(points,(handle+2)%4); var a=P(fixedPoint);
                 if(shift) point=GeometryUtilities.SnapToAspectRatio(a,point,Math.Abs((points[1].X-points[0].X)/Math.Max(.001,Math.Abs(points[3].Y-points[0].Y))));
                 frame.TopLeft=new Point3d(Math.Min(a.X,point.X),Math.Min(a.Y,point.Y),0);
                 frame.TopRight=new Point3d(Math.Max(a.X,point.X),Math.Min(a.Y,point.Y),0);

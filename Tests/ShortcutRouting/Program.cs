@@ -302,6 +302,24 @@ internal static class Program
                             }
                         });
                     });
+                    Run("inline editor follows the anchor and font after resizing from every text corner", () =>
+                    {
+                        WithController(form, (drawing, controller) =>
+                        {
+                            for(int corner=0;corner<4;corner++)
+                            {
+                                var shape=new TextShape { Text="Resized text",BoxWidth=180,Anchor=new Rhino.Geometry.Point3d(120,100,0) };
+                                var fixedPoint=shape.EditHandles[(corner+2)%4]; var moving=shape.EditHandles[corner];
+                                shape.MovePoint(corner,new Rhino.Geometry.Point3d(fixedPoint.X+1.5*(moving.X-fixedPoint.X),fixedPoint.Y+1.5*(moving.Y-fixedPoint.Y),0));
+                                controller.BeginText(controller.Session,shape,true);
+                                var editor=drawing.Controls.OfType<TextEditorControl>().Single(); var layout=shape.Layout;
+                                var origin=drawing.Viewport.ProjectPoint(new PointF(layout.Bounds.Left+layout.Padding,layout.Bounds.Top+layout.Padding));
+                                Check(editor.Left==(int)Math.Round(origin.X) && editor.Top==(int)Math.Round(origin.Y),"editor ignored resized anchor");
+                                Check(Math.Abs(editor.Font.Size-TextLayoutService.Em(shape)*drawing.Viewport.Zoom)<.01,"editor ignored resized font");
+                                controller.EndEditing(false);
+                            }
+                        });
+                    });
                     Run("production text Escape shares all three routes and follows lock; existing edits select", () =>
                     {
                         WithController(form, (drawing, controller) =>
