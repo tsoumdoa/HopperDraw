@@ -39,16 +39,29 @@ namespace hopperdraw
         }
         internal void ResetPen() { PendingCloud = 0; PendingCloudStroke = false; CurrentStyle.Reset(); }
         internal void ExitDrawing() { PendingCloud = 0; PendingCloudStroke = false; Draft.Cancel(); DrawMode=-1; Controller.ResetCursor(); Redraw(); }
-        internal void SetTool(int mode)
+        internal void SetTool(int mode) => ChangeTool(mode, true);
+        // D D restores the tools row without changing the current selection's style target.
+        internal void RestoreTool(int mode) => ChangeTool(mode, false);
+        private void ChangeTool(int mode, bool explicitPick)
         {
             if(!DrawingTool.Valid(mode)) return;
             Activation.Remember(mode);
             Controller.EndEditing(true); EndDraft(FinishDisposition.KeepTool);
             // Choosing a drawing tool starts the next shape; leaving a finished locked tool
             // armed keeps its newly selected annotation as the style target until the next gesture.
-            if(mode>=0 && Canvas.Document!=null)
-                foreach(var obj in Canvas.Document.Objects.OfType<NativeShapeObject>()) obj.Attributes.Selected=false;
+            if(mode>=0 && explicitPick) DeselectAnnotations();
             PendingCloud = 0; PendingCloudStroke = false; DrawMode=mode; Redraw();
+        }
+        private void DeselectAnnotations()
+        {
+            if (Canvas.Document != null)
+                foreach (var obj in Canvas.Document.Objects.OfType<NativeShapeObject>()) obj.Attributes.Selected = false;
+        }
+        internal void BeginDraft()
+        {
+            if (Draft.Active) return;
+            DeselectAnnotations();
+            Redraw();
         }
         internal void ToolKey(int mode) { if(mode>=0 && DrawMode==mode) ToggleLock(); else SetTool(mode); }
         internal void ToggleLock() { Locked=!Locked; Redraw(); }

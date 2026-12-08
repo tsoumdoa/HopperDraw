@@ -285,6 +285,7 @@ namespace hopperdraw
         private static readonly FrameShape Sample = new FrameShape();
         private readonly List<Item> _items = new List<Item>();
         private Item _hover, _pressed;
+        private float _fit = 1;
         private Part? _open;
         private bool _filtering, _modal;
         internal readonly StyleFlyout Flyout;
@@ -338,29 +339,33 @@ namespace hopperdraw
                 x += span + 2;
             }
             void Divide() { Add(Part.Divider, 2, null); }
-            Add(Part.Caption, 64, null, false);
-            if (target.AllText)
-            {
-                Add(Part.TextColor, 26, "Text color " + Keyed(StyleKeys.Digits)); Divide();
-                for (int i=0;i<4;i++) Add(Part.Size,24,"Text size " + StyleTarget.WidthNames[i] + " · " + StyleTarget.TextSizes[i] + " units", index:i);
-                Divide(); Add(Part.Bold,24,"Bold (Ctrl+B)"); Add(Part.Italic,24,"Italic (Ctrl+I)");
-                Divide(); Add(Part.Stroke,28,"Box border"); Add(Part.Fill,28,"Box fill");
-            }
-            else
+            Add(Part.Caption, 96, null, false);
+            if (!target.AllText)
             {
                 Add(Part.Stroke,34,"Stroke color " + StyleKeys.Digits + " / 0");
-                Add(Part.Fill,34,"Fill color " + Keyed(StyleKeys.Digits,true),target.FillShapes.Length>0); Divide();
+                Add(Part.Fill,34,target.FillShapes.Length > 0 ? "Fill color " + Keyed(StyleKeys.Digits,true) : "Fill applies to closed shapes and text boxes",target.FillShapes.Length>0); Divide();
                 for(int i=0;i<4;i++) Add(Part.Width,26,StyleTarget.WidthNames[i] + " · " + (8*StyleTarget.Widths[i]) + " units",index:i);
                 Divide(); Add(Part.Dash,28,"Line type");
                 Add(Part.Edges,28,"Edges: Straight / Cloud",target.CloudShapes.Length>0);
                 Add(Part.Layer,28,"Layer: Behind wires / On top", target is SelectionTarget || target is PenTarget);
             }
+            if (target.Texts.Length > 0)
+            {
+                if (!target.AllText) Divide();
+                Add(Part.TextColor, 26, target.AllText ? "Text color " + Keyed(StyleKeys.Digits) : "Text color"); Divide();
+                for (int i=0;i<4;i++) Add(Part.Size,24,"Text size " + StyleTarget.WidthNames[i] + " · " + StyleTarget.TextSizes[i] + " units", index:i);
+                Divide(); Add(Part.Bold,24,"Bold (Ctrl+B)"); Add(Part.Italic,24,"Italic (Ctrl+I)");
+                if (target.AllText)
+                {
+                    Divide(); Add(Part.Stroke,28,"Box border: color, width, line type and edges"); Add(Part.Fill,28,"Box fill");
+                }
+            }
             // Compact uniformly instead of dropping controls when the canvas is narrow.
-            float fit = Math.Min(s, Width / Math.Max(DockLayout.Width,x+2));
+            _fit = Math.Min(1, Width / (Math.Max(DockLayout.Width,x+2) * s));
             foreach(var item in _items)
             {
                 var r=item.Bounds;
-                item.Bounds=new RectangleF(r.X*fit,r.Y*s,r.Width*fit,r.Height*s);
+                item.Bounds=new RectangleF(r.X*s*_fit,r.Y*s,r.Width*s*_fit,r.Height*s);
             }
         }
 
@@ -370,7 +375,7 @@ namespace hopperdraw
         // The modifier of a whole section, for its heading.
         private string Held(bool fill) => State.Typing ? (fill ? "Ctrl + Shift +" : "Ctrl +") : fill ? "Shift +" : null;
         private static bool Same(Item a, Item b) => a != null && b != null && a.Part == b.Part && a.Index == b.Index;
-        private Item At(Point p) => _items.FirstOrDefault(i => i.Enabled && i.Part != Part.Divider && i.Bounds.Contains(p));
+        internal Item At(Point p) => _items.FirstOrDefault(i => i.Part != Part.Divider && i.Bounds.Contains(p));
         protected override void OnMouseMove(MouseEventArgs e)
         {
             var item = At(e.Location);
@@ -525,6 +530,20 @@ namespace hopperdraw
             bool keyed = !target.AllText && !State.Typing;
             layout.Heading("Color");
             ColorCells(layout, target, true, false, keyed, target.StrokeNone, hidden, live && sameColor, color, target.StrokeColor);
+            if (target.AllText)
+            {
+                layout.Heading("Border width");
+                bool sameWidth = StyleTarget.Uniform(shapes, x => x.ThicknessMultiplier, out float width);
+                for (int i = 0; i < StyleTarget.Widths.Length; i++)
+                {
+                    float value = StyleTarget.Widths[i]; var cell = layout.Add(layout.Share(4), 24);
+                    cell.Text = StyleTarget.WidthNames[i]; cell.Tip = "Border width: " + (8 * value) + " units";
+                    cell.Checked = live && sameWidth && width == value; cell.Keep = true;
+                    cell.Click = () => target.StrokeWidth(value);
+                }
+                BuildDash(layout, target);
+                BuildEdges(layout, target);
+            }
             var reset = layout.Add(layout.Share(1), 24);
             reset.Text = "Reset style"; reset.Tip = "Restore the style for new shapes; keep the selection unchanged";
             reset.Click = target.ResetStyle;
@@ -658,7 +677,7 @@ namespace hopperdraw
         {
             PaintPanel(e.Graphics);
             if (State == null) return;
-            float fit=Math.Min(1,Width/(DockLayout.Width*S));
+            float fit=_fit;
             var saved=e.Graphics.Save();
             e.Graphics.TranslateTransform(0,Height*(1-fit)/2);
             e.Graphics.ScaleTransform(fit,fit);
@@ -705,8 +724,8 @@ namespace hopperdraw
                         break;
                     case Part.Stroke:
                     case Part.Fill:
-                        var shape=target.Shapes.FirstOrDefault(); if(shape==null) break;
                         bool fill=item.Part==Part.Fill;
+                        var shape=(fill ? target.FillShapes : target.Shapes).FirstOrDefault(); if(shape==null) break;
                         var colorValue=fill ? shape.FillColor : shape.StrokeVisible ? shape.OverrideColor ?? target.Basis : (Color?)null;
                         var box=new RectangleF(b.Left+5*s,cy-6*s,12*s,12*s);
                         if(colorValue.HasValue) Swatch(g,RectangleF.Inflate(box,3*s,3*s),colorValue.Value,s);

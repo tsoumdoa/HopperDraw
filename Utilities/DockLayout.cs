@@ -23,5 +23,10 @@ namespace hopperdraw
             float step = Math.Min(38 * scale, width / count), left = (width - step * count) / 2;
             return new RectangleF(left + index * step + scale, 4 * scale, Math.Max(0, step - 2 * scale), 34 * scale);
         }
+        internal static RectangleF LockDot(RectangleF cell, float scale)
+        {
+            float fit = Math.Min(1, cell.Width / (32 * scale));
+            return new RectangleF(cell.Left + 2 * scale * fit, cell.Top + 2 * scale * fit, 4 * scale * fit, 4 * scale * fit);
+        }
     }
 }

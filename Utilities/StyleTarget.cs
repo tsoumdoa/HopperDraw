@@ -193,7 +193,7 @@ namespace hopperdraw
         internal override Color Basis => _owner.BorderColor;
         internal override DrawShape[] Shapes => new[] { Sample() };
         internal override DrawShape[] FillShapes => _owner.DrawMode == 0 && !_text ? new DrawShape[0] : Shapes;
-        internal override DrawShape[] CloudShapes => FillShapes;
+        internal override DrawShape[] CloudShapes => _owner.DrawMode < 0 ? Array.Empty<DrawShape>() : FillShapes;
         protected override void Apply(string name, Action<DrawShape> change, bool fill = false, bool cloud = false)
         {
             var sample = Sample();

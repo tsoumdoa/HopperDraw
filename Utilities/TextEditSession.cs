@@ -29,7 +29,7 @@ namespace hopperdraw
             {
                 if (string.IsNullOrWhiteSpace(text)) return false;
                 Draft.Text=text;
-                return NativeAnnotations.Add(doc,new[]{new NativeShapeObject(Draft, System.Drawing.Color.Black,8)},"Create text");
+                return NativeAnnotations.Add(doc,new[]{new NativeShapeObject(Draft, System.Drawing.Color.Black,8) { OnTop = Owner?.OnTop ?? false }},"Create text");
             }
             if (string.IsNullOrWhiteSpace(text))
             {
