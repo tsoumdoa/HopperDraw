@@ -191,6 +191,21 @@ internal static class NativeShapeTests
             }
         });
 
+        Program.Test("text picks anywhere inside its box on both layers", () =>
+        {
+            foreach (bool onTop in new[] { false, true })
+            {
+                var text = Native(new TextShape { Text = "A longer label\nsecond line", Anchor = new Point3d(100, 100, 0) });
+                text.OnTop = onTop; var attributes = Attr(text); attributes.PerformLayout();
+                var box = text.Shape.LayoutBounds;
+                var centre = new PointF(box.Left + box.Width / 2, box.Top + box.Height / 2);
+                Program.Check(box.Width > 20 && box.Height > 20, "text box too small to test its interior");
+                Program.Check(attributes.IsPickRegion(centre) && attributes.IsMenuRegion(centre), "text interior not pickable");
+                Program.Check(!attributes.IsPickRegion(new PointF(box.Right + 20, centre.Y)), "text picked outside its box");
+                Program.Check(attributes.IsPickRegion(new RectangleF(centre.X - 2, centre.Y - 2, 4, 4), GH_PickBox.Crossing), "crossing inside text missed it");
+            }
+        });
+
         Program.Test("before-wires painter respects projected zoom, tile clip and stable annotation order", () =>
         {
             var lower = Native(); var upper = Native(); upper.Shape.FillColor = Color.Red; upper.Shape.FillOpacity = 1;
