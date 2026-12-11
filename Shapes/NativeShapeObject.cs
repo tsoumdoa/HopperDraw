@@ -252,11 +252,14 @@ namespace hopperdraw
             }
             return GH_ObjectResponse.Ignore;
         }
+        // Behind-wires shapes pick by outline only, so a window selection can start inside a frame drawn around
+        // components. Text is the exception: its box is the object, so anywhere inside it grabs, drags and edits it.
+        private bool SolidPick => Owner.OnTop || Owner.Shape is TextShape;
         private bool Hit(PointF point)
         {
             PerformLayout();
             if (Owner.IsOpaque) return Bounds.Contains(point);
-            if (HandleAt(point)<0 && !AnnotationGeometry.Hit(Owner.Shape, point, 4 * PickScale, Owner.BaseWidth, Owner.OnTop)) return false;
+            if (HandleAt(point)<0 && !AnnotationGeometry.Hit(Owner.Shape, point, 4 * PickScale, Owner.BaseWidth, SolidPick)) return false;
             // FindAttribute and RelevantObjectAtPoint walk the attribute table backwards, and shapes are appended
             // (like paste and add-undo redo) to keep stacking stable. Yield explicitly so both components AND
             // their parameter attributes win, regardless of document ordering.
@@ -282,7 +285,7 @@ namespace hopperdraw
             {
                 PerformLayout();
                 if (Owner.IsOpaque) return method == GH_PickBox.Window ? box.Contains(Bounds) : box.IntersectsWith(Bounds);
-                return AnnotationGeometry.InRectangle(Owner.Shape, box, method == GH_PickBox.Crossing, Owner.BaseWidth, Owner.OnTop);
+                return AnnotationGeometry.InRectangle(Owner.Shape, box, method == GH_PickBox.Crossing, Owner.BaseWidth, SolidPick);
             }
             catch (Exception) { return false; }
         }
