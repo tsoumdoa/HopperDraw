@@ -19,7 +19,7 @@ namespace hopperdraw
         {
             bool closed = shape.HasClosedBoundary;
             var cache = Cache.GetValue(shape, _ => new StrokeCache());
-            if (cache.Key != null && cache.Closed == closed && cache.CloudSize == shape.CloudSize && SamePoints(shape, cache.Key)) return cache;
+            if (cache.Key != null && cache.Closed == closed && cache.CloudSize.Equals(shape.CloudSize) && SamePoints(shape, cache.Key)) return cache;
             var points = BoundaryPoints(shape);
             cache.Key = points; cache.Closed = closed; cache.CloudSize = shape.CloudSize;
             cache.Stroke = points.Length < 2 || !ShapeRenderer.ValidPoints(points) ? null : Flatten(shape);
@@ -64,38 +64,129 @@ namespace hopperdraw
             if (cached != null) yield return cached;
         }
         internal static bool Clouded(DrawShape shape) => shape.SupportsCloud && shape.CloudSize > 0;
+        internal const int MaxCachedPaths = 64;
+        private sealed class PathEntry
+        {
+            internal PointF[] Key;
+            internal bool Closed;
+            internal double CloudSize;
+            internal GraphicsPath Path;
+            internal RectangleF Bounds;
+            internal long Stamp;
+        }
+        private static readonly Dictionary<DrawShape, PathEntry> Paths = new Dictionary<DrawShape, PathEntry>();
+        private static long _pathStamp;
+        internal static int CachedPathCount => Paths.Count;
+        internal static void ClearPathCache()
+        {
+            foreach (var entry in Paths.Values) entry.Path.Dispose();
+            Paths.Clear();
+        }
+        private static void EvictOldestPath()
+        {
+            DrawShape lru = null;
+            long minStamp = long.MaxValue;
+            foreach (var kv in Paths)
+            {
+                if (kv.Value.Stamp < minStamp) { minStamp = kv.Value.Stamp; lru = kv.Key; }
+            }
+            if (lru != null) { Paths[lru].Path.Dispose(); Paths.Remove(lru); }
+        }
+        private static RectangleF SafePathBounds(GraphicsPath path, DrawShape shape)
+        {
+            if (path.PointCount == 0) return shape.LayoutBounds;
+            try { return path.GetBounds(); }
+            catch (Exception) { return shape.LayoutBounds; }
+        }
+        // Cached boundary paths are owned by AnnotationGeometry. Callers must NOT mutate or dispose the returned path.
+        internal static GraphicsPath BorrowBoundary(DrawShape shape, out RectangleF bounds)
+        {
+            bool closed = shape.HasClosedBoundary;
+            if (Paths.TryGetValue(shape, out var entry))
+            {
+                if (entry.Closed == closed && entry.CloudSize.Equals(shape.CloudSize) && SamePoints(shape, entry.Key))
+                {
+                    entry.Stamp = ++_pathStamp;
+                    bounds = entry.Bounds;
+                    return entry.Path;
+                }
+                var rebuilt = BuildBoundary(shape, true, out var key);
+                var rebuiltBounds = SafePathBounds(rebuilt, shape);
+                entry.Path.Dispose();
+                entry.Key = key;
+                entry.Closed = closed;
+                entry.CloudSize = shape.CloudSize;
+                entry.Path = rebuilt;
+                entry.Bounds = rebuiltBounds;
+                entry.Stamp = ++_pathStamp;
+                bounds = rebuiltBounds;
+                return rebuilt;
+            }
+            if (Paths.Count >= MaxCachedPaths) EvictOldestPath();
+            var path = BuildBoundary(shape, true, out var points);
+            bounds = SafePathBounds(path, shape);
+            Paths[shape] = new PathEntry
+            {
+                Key = points,
+                Closed = closed,
+                CloudSize = shape.CloudSize,
+                Path = path,
+                Bounds = bounds,
+                Stamp = ++_pathStamp
+            };
+            return path;
+        }
+        internal static RectangleF BoundaryBounds(DrawShape shape)
+        {
+            BorrowBoundary(shape, out var bounds);
+            return bounds;
+        }
         // Every consumer uses the identical GDI+ cardinal spline and winding rule. cloud=false: the base outline
         // under a revision cloud (its real vertices/spline), for membership tests that must ignore the scallops.
         internal static GraphicsPath Boundary(DrawShape shape, bool cloud = true)
         {
+            if (!cloud) return BuildBoundary(shape, false, out _);
+            var cached = BorrowBoundary(shape, out _);
+            return cached.PointCount == 0 ? new GraphicsPath(FillMode.Winding) : (GraphicsPath)cached.Clone();
+        }
+        private static GraphicsPath BuildBoundary(DrawShape shape, bool cloud, out PointF[] points)
+        {
             var path = new GraphicsPath(FillMode.Winding);
-            var points = BoundaryPoints(shape);
-            if (points.Length < 2 || !ShapeRenderer.ValidPoints(points)) return path;
-            if (shape is EllipseShape)
+            try
             {
-                var box = shape.LayoutBounds;
-                if (box.Width > 0 && box.Height > 0) path.AddEllipse(box);
-                else path.AddLine(points[0],points[2]);
+                points = BoundaryPoints(shape);
+                if (points.Length < 2 || !ShapeRenderer.ValidPoints(points)) return path;
+                if (shape is EllipseShape)
+                {
+                    var box = shape.LayoutBounds;
+                    if (box.Width > 0 && box.Height > 0) path.AddEllipse(box);
+                    else path.AddLine(points[0], points[2]);
+                }
+                else if (shape is CurveShape curve)
+                {
+                    if (curve.Closed && points.Length > 2) path.AddClosedCurve(points, .5f);
+                    else path.AddCurve(points, .5f);
+                }
+                else if (shape.HasClosedBoundary && points.Length > 2) path.AddPolygon(points);
+                else path.AddLines(points);
+                if (cloud && Clouded(shape))
+                {
+                    var decorated = RevisionCloud.Decorate(path, points, shape.CloudSize, shape is CurveShape || shape is EllipseShape);
+                    if (decorated != null) { path.Dispose(); return decorated; }
+                }
+                return path;
             }
-            else if (shape is CurveShape curve)
+            catch
             {
-                if (curve.Closed && points.Length > 2) path.AddClosedCurve(points, .5f);
-                else path.AddCurve(points, .5f);
+                path.Dispose();
+                throw;
             }
-            else if (shape.HasClosedBoundary && points.Length > 2) path.AddPolygon(points);
-            else path.AddLines(points);
-            if (cloud && Clouded(shape))
-            {
-                var decorated = RevisionCloud.Decorate(path, points, shape.CloudSize, shape is CurveShape || shape is EllipseShape);
-                if (decorated != null) { path.Dispose(); return decorated; }
-            }
-            return path;
         }
 
         internal static void DrawBoundary(DrawShape shape, Graphics graphics, Pen pen)
         {
-            using (var boundary = Boundary(shape))
-                if (boundary.PointCount > 0) graphics.DrawPath(pen, boundary);
+            var boundary = BorrowBoundary(shape, out _);
+            if (boundary.PointCount > 0) graphics.DrawPath(pen, boundary);
         }
 
         private static PointF[] Flatten(DrawShape shape, bool cloud = true)

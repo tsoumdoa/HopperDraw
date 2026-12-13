@@ -14,8 +14,7 @@ namespace hopperdraw
         internal static float OutlineWidth(float scale) => scale;
         internal static RectangleF Bounds(DrawShape shape, float scale, float baseWidth = 8)
         {
-            RectangleF bounds;
-            using (var path = AnnotationGeometry.Boundary(shape)) bounds = path.PointCount == 0 ? shape.LayoutBounds : path.GetBounds();
+            RectangleF bounds = AnnotationGeometry.BoundaryBounds(shape);
             float padding = 3 * scale + (shape.StrokeVisible ? StyleValidation.EffectiveWidth(baseWidth, shape.ThicknessMultiplier) / 2 : 0);
             bounds.Inflate(padding, padding);
             return bounds;

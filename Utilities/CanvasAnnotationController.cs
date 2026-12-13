@@ -742,13 +742,20 @@ namespace hopperdraw
                 var p=_canvas.Viewport.UnprojectPoint(e.Location);
                 if(!ComponentAt(_canvas.Document,p))
                 {
-                    var hovered=DrawingOwner==null ? Selected.Reverse().FirstOrDefault(o=>((NativeShapeAttributes)o.Attributes).HandleAt(p)>=0) : null;
-                    if(hovered!=null) cursor=SelectionChrome.CursorFor(hovered.Shape,((NativeShapeAttributes)hovered.Attributes).HandleAt(p));
-                    else if(DrawingOwner!=null && !CanvasObjectAt(p)) cursor=_cursors.Get(Session.DrawMode,_canvas.DeviceDpi);
+                    if(DrawingOwner==null)
+                    {
+                        var selected=Selected;
+                        for(int i=selected.Length-1;i>=0;i--)
+                        {
+                            int handle=((NativeShapeAttributes)selected[i].Attributes).HandleAt(p);
+                            if(handle>=0) { cursor=SelectionChrome.CursorFor(selected[i].Shape,handle); break; }
+                        }
+                    }
+                    else if(!CanvasObjectAt(p)) cursor=_cursors.Get(Session.DrawMode,_canvas.DeviceDpi);
                 }
             }
             if(cursor==null) ResetCursor(); else AssignCursor(cursor);
-            if(DrawingOwner!=null) _canvas.Invalidate();
+            if(DrawingOwner!=null && DrawingOwner.Draft.Active) _canvas.Invalidate();
         }
         private void PaintHud(GH_Canvas canvas)
         {

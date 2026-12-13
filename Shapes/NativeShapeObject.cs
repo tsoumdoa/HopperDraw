@@ -206,10 +206,8 @@ namespace hopperdraw
         {
             if (Owner.IsOpaque) { Bounds = new RectangleF(Pivot.X, Pivot.Y, 28, 20); return; }
             Owner.LayoutShape(Pivot);
-            RectangleF bounds;
             // GDI+ can reject finite degenerate geometry; a throwing Layout would stop GH painting the channel.
-            try { using (var path = AnnotationGeometry.Boundary(Owner.Shape)) bounds = path.PointCount == 0 ? Owner.Shape.LayoutBounds : path.GetBounds(); }
-            catch (Exception) { bounds = Owner.Shape.LayoutBounds; }
+            RectangleF bounds = AnnotationGeometry.BoundaryBounds(Owner.Shape);
             float half = Owner.Shape.StrokeVisible ? StyleValidation.EffectiveWidth(Owner.BaseWidth, Owner.Shape.ThicknessMultiplier) / 2 : 0;
             bounds.Inflate(half, half);
             Bounds = bounds;
@@ -313,7 +311,7 @@ namespace hopperdraw
                         graphics.DrawRectangle(marker, Bounds.X, Bounds.Y, Bounds.Width, Bounds.Height);
                 return;
             }
-            if (Owner.OnTop && channel == GH_CanvasChannel.Overlay)
+            if (Owner.OnTop && channel == GH_CanvasChannel.Overlay && graphics.IsVisible(Bounds))
                 ShapeRenderer.Render(graphics, Owner.Shape, Owner.BaseColor, Owner.BaseWidth);
             if (Selected && channel == GH_CanvasChannel.Overlay)
             {
