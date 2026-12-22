@@ -53,6 +53,7 @@ namespace hopperdraw
             try
             {
                 Collect(objects);
+                if (_shapes.Count == 0) { Clear(); return true; }
                 Split(clip);
                 DropChangedTiles();
                 if (_tiled.Count > 0) PaintTiles(g, clip, tx, ty);
@@ -77,9 +78,13 @@ namespace hopperdraw
             _shapes.Clear();
             foreach (var shape in objects.OfType<NativeShapeObject>())
             {
-                var attributes = (NativeShapeAttributes)shape.Attributes;
-                if (attributes.ReadyBehindWires(scale) && !ShapeRenderer.Editing(shape.Shape))
-                    _shapes.Add(new Item { Shape = shape.Shape, Bounds = attributes.PaintBounds(_zoom) });
+                try
+                {
+                    var attributes = (NativeShapeAttributes)shape.Attributes;
+                    if (attributes.ReadyBehindWires(scale) && !ShapeRenderer.Editing(shape.Shape))
+                        _shapes.Add(new Item { Shape = shape.Shape, Bounds = attributes.PaintBounds(_zoom) });
+                }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine("HopperDraw background paint skipped: " + ex); }
             }
         }
 
@@ -136,12 +141,14 @@ namespace hopperdraw
                 {
                     Check(GdipCreateFromHDC(hdc, out native));
                     if (scratch != null) Encode(scratch, missing, native);
-                    _blitted = true;
                     for (int y = view.Top; y < view.Bottom; y++)
                         for (int x = view.Left; x < view.Right; x++)
                         {
                             var tile = _tiles[(x, y)];
-                            if (tile != IntPtr.Zero) Check(GdipDrawCachedBitmap(native, tile, x * TileSize + tx, y * TileSize + ty));
+                            if (tile == IntPtr.Zero) continue;
+                            int status = GdipDrawCachedBitmap(native, tile, x * TileSize + tx, y * TileSize + ty);
+                            _blitted |= status == 0;
+                            Check(status);
                         }
                 }
                 finally
@@ -218,8 +225,8 @@ namespace hopperdraw
         }
         internal void Clear()
         {
-            foreach (var key in _tiles.Keys.ToArray()) Drop(key);
-            _last.Clear(); _tiled.Clear(); _shapes.Clear(); _live.Clear(); _known.Clear();
+            foreach (var tile in _tiles.Values) if (tile != IntPtr.Zero) GdipDeleteCachedBitmap(tile);
+            _tiles.Clear(); _shapes.Clear(); _last.Clear(); _settled.Clear(); _tiled.Clear(); _live.Clear(); _known.Clear();
         }
         public void Dispose() => Clear();
 

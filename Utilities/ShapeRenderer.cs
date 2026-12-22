@@ -47,12 +47,12 @@ namespace hopperdraw
 
         // Everything Render can touch, from the outline's bounds and half the stroke width. A mitred join may reach ten
         // times that far (GDI+'s default limit) at any sharp corner, which includes the ends of a long thin ellipse.
-        // Unwrapped text has no clip: allow for glyphs that overhang their layout.
+        // Glyphs of unwrapped text may overhang their layout as far as TextLayoutService clips them.
         internal static RectangleF PaintBounds(DrawShape shape, RectangleF outline, float half)
         {
             bool sharp = AnnotationGeometry.Clouded(shape) || !(shape is LineShape || TryAxisAlignedRect(shape, out _));
             float reach = sharp ? 10 * half : half;
-            if (shape is TextShape text && !text.BoxWidth.HasValue) reach = Math.Max(reach, TextLayoutService.Em(text) / 2);
+            if (shape is TextShape text && !text.BoxWidth.HasValue) reach = Math.Max(reach, TextLayoutService.Overhang(text));
             return RectangleF.Inflate(outline, reach, reach);
         }
 

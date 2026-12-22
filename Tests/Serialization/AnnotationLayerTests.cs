@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -6,6 +7,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using GH_IO.Serialization;
 using Grasshopper.GUI.Canvas;
@@ -128,6 +130,7 @@ internal static class AnnotationLayerTests
         Program.Test("paint layer: only changed shapes and what paints over them are live; other tiles stay", LiveSet);
         Program.Test("paint layer: transforms other than GH's canvas projection are left to direct painting", Transforms);
         Program.Test("paint layer: a native failure falls back to direct painting and frees every handle", Failures);
+        Program.Test("paint layer: a shape whose layout throws is skipped and the others stay cached", BrokenLayout);
         Program.Test("text paints with smooth edges and restores the caller's hint", TextHint);
         Program.Test("selection chrome: nothing off screen, and stamped handles match the drawn ones within half a pixel", Chrome);
     }
@@ -188,18 +191,28 @@ internal static class AnnotationLayerTests
 
     private static void TileEdges()
     {
-        // Each outline ends inside tile 0,0; only its mitre, minimum pen width or stacked accents reach the next tile.
+        // Each outline ends inside one tile; only its mitre, minimum pen width or glyph ink reaches the next one, which is
+        // built later, when a pan brings it into view.
         var tip = Native(new PolylineShape(new List<Point3d> { P(60, 80), P(230, 100), P(60, 120) }) { ThicknessMultiplier = 1.5f });
         var hairline = Native(new LineShape(P(255.6, 40), P(255.6, 200)) { ThicknessMultiplier = .01f });
-        var accents = Native(new TextShape { Text = "Z" + new string('\u0301', 6), Anchor = P(40, 258), StylePreset = TextStylePreset.Title });
+        NativeShapeObject Accents(float em, float y, int count) => Native(new TextShape { Text = "Z" + new string('\u0301', count), Anchor = P(40, y), SizeMultiplier = em / 16 });
+        NativeShapeObject Italic(float em)
+        {
+            var f = new TextShape { Text = "f", Italic = true, SizeMultiplier = em / 16 };
+            f.Anchor = P(255 - f.Layout.Padding - f.Layout.Runs[0][0].Width, 20); return Native(f);
+        }
         using (var surface = new HdcSurface(W, H))
         {
-            foreach (var (name, shape, across) in new[] { ("mitre", tip, true), ("hairline", hairline, true), ("accents", accents, false) })
+            foreach (var (name, shape, across) in new[] { ("mitre", tip, true), ("hairline", hairline, true),
+                ("italic 28", Italic(28), true), ("italic 48", Italic(48), true), ("italic 96", Italic(96), true),
+                ("accents 28", Accents(28, 257, 6), false), ("accents 48", Accents(48, 257, 6), false), ("accents 96", Accents(96, 257, 6), false) })
                 using (var layer = new AnnotationLayer(null))
                 {
                     var shapes = new List<NativeShapeObject> { shape };
                     var blank = surface.Pixels(() => { }); byte[] cached = null;
-                    for (int i = 0; i < 2; i++) cached = surface.Pixels(() => layer.Paint(shapes, surface.Project(1, 0, 0)));
+                    for (int i = 0; i < 2; i++) layer.Paint(shapes, across ? surface.Project(1, W - 255, 0) : surface.Project(1, 0, -256));
+                    int own = layer.TileCount; cached = surface.Pixels(() => layer.Paint(shapes, surface.Project(1, 0, 0)));
+                    Program.Check(own > 0 && layer.TileCount > own, name + " was not built in two steps");
                     var beyond = across ? new Rectangle(256, 0, 256, 256) : new Rectangle(0, 0, 256, 256);
                     Program.Check(Difference(cached, blank, beyond).max > 20, name + " was cut off at the tile edge");
                     Same(Difference(cached, surface.Pixels(() => Direct(shapes, surface.Project(1, 0, 0), layer.HatchAnchor))), name);
@@ -212,6 +225,15 @@ internal static class AnnotationLayerTests
                 var shapes = new List<NativeShapeObject> { Native(cloud) }; byte[] cached = null;
                 foreach (int tx in new[] { -520, -520, -300 }) cached = surface.Pixels(() => layer.Paint(shapes, surface.Project(1, tx, 0)));
                 Same(Difference(cached, surface.Pixels(() => Direct(shapes, surface.Project(1, -300, 0), layer.HatchAnchor))), "cloud cusps");
+            }
+            // A stack of accents taller than the paint bound must not leave ink where a deletion does not look for it.
+            var paper = Frame(1, 1, 209, 429); paper.FillColor = Color.White;
+            using (var layer = new AnnotationLayer(null))
+            {
+                var shapes = new List<NativeShapeObject> { Native(paper), Accents(48, 283, 8) };
+                for (int i = 0; i < 2; i++) layer.Paint(shapes, surface.Project(1, 0, 0));
+                shapes.RemoveAt(1);
+                Same(Difference(surface.Pixels(() => layer.Paint(shapes, surface.Project(1, 0, 0))), surface.Pixels(() => Direct(shapes, surface.Project(1, 0, 0), layer.HatchAnchor))), "deleted accents");
             }
         }
     }
@@ -305,6 +327,10 @@ internal static class AnnotationLayerTests
             shapes = hatches; Built(); Built(); Program.Check(layer.TileCount == 0 && layer.LiveCount == 4, "hatches alone must paint directly");
             foreach (var hatch in hatches) Edit(hatch, s => s.CloudSize = 24);
             Built(); Built(); Program.Check(layer.TileCount > 0 && layer.LiveCount == 0, "clouded hatches must be cached");
+
+            Built(); layer.Clear(); // One frame more, so that both of the lists it swaps hold shapes.
+            foreach (var field in typeof(AnnotationLayer).GetFields(BindingFlags.Instance | BindingFlags.NonPublic))
+                Program.Check(!(field.GetValue(layer) is IEnumerable items) || !items.Cast<object>().Any(), field.Name + " survived Clear");
         }
     }
 
@@ -379,6 +405,31 @@ internal static class AnnotationLayerTests
             long grown = Memory() - start;
             Console.WriteLine($"  MEMORY {grown} MB after repeated native failures");
             Program.Check(grown < 8, $"native failures leaked {grown} MB");
+        }
+    }
+
+    private sealed class Unmovable : LineShape
+    {
+        internal Unmovable(Point3d start, Point3d end) : base(start, end) { }
+        public override void Move(double dx, double dy) => throw new InvalidOperationException("cannot move");
+        public override DrawShape Clone() => new Unmovable(Start, End);
+    }
+    private static void BrokenLayout()
+    {
+        var shapes = Scene().Take(10).ToList(); var broken = Native(new Unmovable(P(40, 40), P(800, 700))); shapes.Insert(4, broken);
+        using (var surface = new HdcSurface(W, H))
+        using (var layer = new AnnotationLayer(() => throw new Exception("layer failed")))
+        {
+            for (int i = 0; i < 2; i++) layer.Paint(shapes, surface.Project(Zoom, 0, 0));
+            for (int i = 0; i < 3; i++)
+            {
+                Move(broken, 5, 0); bool painted = false; // Expires the layout, which then throws once.
+                var cached = surface.Pixels(() => painted = layer.Paint(shapes, surface.Project(Zoom, 0, 0)));
+                Program.Check(painted && layer.TileCount > 0, "one broken shape turned the cache off");
+                broken.Attributes.ExpireLayout();
+                Same(Difference(cached, surface.Pixels(() => NativeAnnotationPainter.Draw(shapes, surface.Project(Zoom, 0, 0), Zoom))), "broken shape");
+            }
+            Program.Check(layer.LiveCount == 0, "the other shapes did not stay cached");
         }
     }
 
