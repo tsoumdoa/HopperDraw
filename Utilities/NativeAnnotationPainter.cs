@@ -12,6 +12,7 @@ namespace hopperdraw
     {
         private static readonly Dictionary<GH_Canvas, NativeAnnotationPainter> Painters = new Dictionary<GH_Canvas, NativeAnnotationPainter>();
         private readonly GH_Canvas _canvas;
+        private readonly AnnotationLayer _layer;
         internal static void Attach(GH_Canvas canvas)
         {
             if (canvas != null && !canvas.IsDisposed && !Painters.ContainsKey(canvas))
@@ -21,10 +22,20 @@ namespace hopperdraw
         private NativeAnnotationPainter(GH_Canvas canvas)
         {
             _canvas = canvas;
+            _layer = new AnnotationLayer(canvas.Invalidate);
             canvas.CanvasPrePaintWires += Paint;
+            canvas.DocumentChanged += DocumentChanged;
             canvas.Disposed += Disposed;
         }
-        private void Paint(GH_Canvas canvas) => Draw(canvas.Document?.Objects, canvas.Graphics, canvas.Viewport.Zoom);
+        // Export and thumbnails paint one-off bitmaps, and the cache needs Windows' own GDI+.
+        private void Paint(GH_Canvas canvas)
+        {
+            if (canvas.Document == null || canvas.Graphics == null) return;
+            bool cached = canvas.DrawingMode == GH_CanvasMode.Control && Environment.OSVersion.Platform == PlatformID.Win32NT;
+            if (!cached || !_layer.Paint(canvas.Document.Objects, canvas.Graphics))
+                Draw(canvas.Document.Objects, canvas.Graphics, canvas.Viewport.Zoom);
+        }
+        private void DocumentChanged(GH_Canvas sender, GH_CanvasDocumentChangedEventArgs e) => _layer.Clear();
         // Shared by the canvas callback and bitmap render tests. GH's export tile path
         // calls Regen_DrawMiddleGround too, with the tile projection already applied.
         internal static void Draw(IEnumerable<IGH_DocumentObject> objects, Graphics graphics, float zoom)
@@ -40,7 +51,9 @@ namespace hopperdraw
         public void Dispose()
         {
             _canvas.CanvasPrePaintWires -= Paint;
+            _canvas.DocumentChanged -= DocumentChanged;
             _canvas.Disposed -= Disposed;
+            _layer.Dispose();
             Painters.Remove(_canvas);
         }
     }

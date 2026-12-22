@@ -10,9 +10,10 @@ internal static class Program
     internal static void Check(bool condition,string message) { if(!condition) throw new Exception(message); }
     internal static void Test(string name,Action action) { try { action(); _passed++; Console.WriteLine("PASS: "+name); } catch(Exception ex) { _failed++; Console.WriteLine("FAIL: "+name+": "+ex); } }
     internal static string Fingerprint(DrawShape shape) => ShapeSnapshot.Fingerprint(shape);
-    [STAThread] private static int Main()
+    [STAThread] private static int Main(string[] args)
     {
         CurrentStyle.Shared = new CurrentStyle(null); // Never read or overwrite the user's GH settings in tests.
+        if(args.FirstOrDefault()=="--bench") { Benchmark.Run(args.ElementAtOrDefault(1)); return 0; }
         Test("400 styled shapes round trip through XML/binary GH archives",()=>
         {
             var random=new Random(34645);
@@ -45,7 +46,7 @@ internal static class Program
             var again=new GH_LooseChunk("Root"); opaque.Write(again);
             Check(ShapeSerializer.Capture(raw.FindChunk("Annotation")).Serialize_Xml()==ShapeSerializer.Capture(again.FindChunk("Annotation")).Serialize_Xml(),"corrupt subtree changed");
         });
-        CloudToolTests.Run(); DockTests.Run(); CurrentStyleTests.Run(); NativeShapeTests.Run(); LegacyImportTests.Run(); EllipseTests.Run(); GuardrailTests.Run(); ComponentGateTests.Run(); ComponentOutputTests.Run(); PaletteTests.Run(); TextHandleTests.Run(); EntryMenuTests.Run(); HatchRenderTests.Run();
+        CloudToolTests.Run(); DockTests.Run(); CurrentStyleTests.Run(); NativeShapeTests.Run(); LegacyImportTests.Run(); EllipseTests.Run(); GuardrailTests.Run(); ComponentGateTests.Run(); ComponentOutputTests.Run(); PaletteTests.Run(); TextHandleTests.Run(); EntryMenuTests.Run(); HatchRenderTests.Run(); AnnotationLayerTests.Run();
         Console.WriteLine($"Serialization/model: {_passed} passed, {_failed} failed."); return _failed==0 ? 0 : 1;
     }
 }

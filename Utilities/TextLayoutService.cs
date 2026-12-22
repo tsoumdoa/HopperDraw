@@ -169,6 +169,8 @@ namespace hopperdraw
             var state = g.Save();
             try
             {
+                // Smooth greyscale edges on every route: ClearType needs an opaque backdrop, which cached tiles do not have.
+                g.TextRenderingHint = TextRenderingHint.AntiAlias;
                 // Stored narrow boxes get at least one em of content, including for clipping.
                 if (shape.BoxWidth.HasValue)
                     g.SetClip(new RectangleF(layout.Bounds.X + layout.Padding, layout.Bounds.Y + layout.Padding,

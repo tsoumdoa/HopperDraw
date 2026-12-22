@@ -12,6 +12,8 @@ namespace hopperdraw
         internal static float HandleSize(float scale) => 8 * scale;
         internal static float HitRadius(float scale) => 8 * scale;
         internal static float OutlineWidth(float scale) => scale;
+        // How far chrome paints past the stroke: padding, half a handle and its outline.
+        internal static float Reach(float scale) => 8 * scale;
         internal static RectangleF Bounds(DrawShape shape, float scale, float baseWidth = 8)
         {
             RectangleF bounds = AnnotationGeometry.BoundaryBounds(shape);

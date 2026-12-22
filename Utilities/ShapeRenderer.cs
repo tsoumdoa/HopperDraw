@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 
 namespace hopperdraw
 {
@@ -16,10 +18,10 @@ namespace hopperdraw
         // Stored texts that are open in the inline editor: the editor and its frame stand in for them, so the
         // old text and its selection outline must not show through around a restyled or shorter edit.
         internal static readonly HashSet<Guid> EditingText = new HashSet<Guid>();
-        private static bool Editing(DrawShape shape) => EditingText.Count > 0 && shape is TextShape && EditingText.Contains(shape.PersistentId);
+        internal static bool Editing(DrawShape shape) => EditingText.Count > 0 && shape is TextShape && EditingText.Contains(shape.PersistentId);
 
         // Final shared boundary for persisted and preview paint. Mutable model styles are untrusted.
-        internal static void Render(Graphics graphics, DrawShape shape, Color baseColor, float baseWidth)
+        internal static void Render(Graphics graphics, DrawShape shape, Color baseColor, float baseWidth, PointF? hatchAnchor = null)
         {
             try
             {
@@ -27,7 +29,7 @@ namespace hopperdraw
                 if (!ValidPoints(shape.GetPoints())) return;
                 float width = StyleValidation.EffectiveWidth(baseWidth, shape.ThicknessMultiplier);
                 var boundary = AnnotationGeometry.BorrowBoundary(shape, out var boundaryBounds);
-                HatchRenderer.Paint(graphics, shape, boundary, boundaryBounds);
+                HatchRenderer.Paint(graphics, shape, boundary, boundaryBounds, hatchAnchor);
                 if (shape.StrokeVisible && boundary.PointCount > 0 && StrokeIntersectsClip(graphics, shape, width))
                     using (var pen = new Pen(shape.OverrideColor ?? baseColor, width))
                     {
@@ -43,6 +45,17 @@ namespace hopperdraw
             }
         }
 
+        // Everything Render can touch, from the outline's bounds and half the stroke width. A mitred join may reach ten
+        // times that far (GDI+'s default limit) at any sharp corner, which includes the ends of a long thin ellipse.
+        // Unwrapped text has no clip: allow for glyphs that overhang their layout.
+        internal static RectangleF PaintBounds(DrawShape shape, RectangleF outline, float half)
+        {
+            bool sharp = AnnotationGeometry.Clouded(shape) || !(shape is LineShape || TryAxisAlignedRect(shape, out _));
+            float reach = sharp ? 10 * half : half;
+            if (shape is TextShape text && !text.BoxWidth.HasValue) reach = Math.Max(reach, TextLayoutService.Em(text) / 2);
+            return RectangleF.Inflate(outline, reach, reach);
+        }
+
         private static bool StrokeIntersectsClip(Graphics g, DrawShape shape, float width)
         {
             if (!TryAxisAlignedRect(shape, out var rect)) return true;
@@ -53,7 +66,8 @@ namespace hopperdraw
                 float.IsNaN(clip.Height) || float.IsInfinity(clip.Height))
                 return true;
             if (clip.Width <= 0 || clip.Height <= 0) return false;
-            float margin = width * 0.5f + 2f / Math.Max(0.01f, HatchRenderer.ScreenScale(g));
+            // A cloud's cusps are mitred inwards, so its stroke reaches further into the rectangle.
+            float margin = width * (AnnotationGeometry.Clouded(shape) ? 5f : 0.5f) + 2f / Math.Max(0.01f, HatchRenderer.ScreenScale(g));
             var inner = RectangleF.Inflate(rect, -margin, -margin);
             return !(inner.Width > 0 && inner.Height > 0 && inner.Contains(clip));
         }
@@ -98,60 +112,69 @@ namespace hopperdraw
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine("HopperDraw ghost skipped: " + ex.Message); }
         }
 
-        internal static void Outline(Graphics g, DrawShape shape, bool selected, float scale)
+        internal static void Outline(Graphics g, DrawShape shape, float scale)
         {
             if (shape is OpaqueShape || Editing(shape)) return;
-            if (selected)
-            {
-                var box = SelectionChrome.Bounds(shape,scale);
-                using(var pen=new Pen(SelectionChrome.Blue,SelectionChrome.OutlineWidth(scale)))
-                    g.DrawRectangle(pen,box.X,box.Y,box.Width,box.Height);
-                return;
-            }
-            var boundary = AnnotationGeometry.BorrowBoundary(shape, out _);
-            if (boundary.PointCount == 0) return;
-            bool ghost = !shape.StrokeVisible && !shape.VisibleFill;
-            using (var pen = new Pen(Color.FromArgb(110, 30, 150, 80), (ghost ? 1 : 3) * scale))
-            {
-                if (ghost) pen.DashStyle = System.Drawing.Drawing2D.DashStyle.Dash;
-                g.DrawPath(pen, boundary);
-            }
+            var box = SelectionChrome.Bounds(shape, scale);
+            using (var pen = new Pen(SelectionChrome.Blue, SelectionChrome.OutlineWidth(scale)))
+                g.DrawRectangle(pen, box.X, box.Y, box.Width, box.Height);
         }
 
-        internal static void Handles(Graphics graphics, DrawShape shape, int hoveredPoint, bool selected, float scale, bool drawOutline = true)
+        internal static void Handles(Graphics graphics, DrawShape shape, float scale)
         {
             try
             {
                 if (Editing(shape)) return;
-                var points = SelectionChrome.Handles(shape,scale);
-                if (!ValidPoints(points)) return;
-                if (drawOutline) Outline(graphics,shape,selected,scale);
-                float size = SelectionChrome.HandleSize(scale);
-                using (var brush = new SolidBrush(selected ? Color.White : Color.FromArgb(100, 0, 120, 215)))
-                using (var pen = new Pen(SelectionChrome.Blue, SelectionChrome.OutlineWidth(scale)))
+                var points = SelectionChrome.Handles(shape, scale);
+                if (points.Length == 0 || !ValidPoints(points)) return;
+                Outline(graphics, shape, scale);
+                using (var matrix = graphics.Transform)
                 {
-                    for (int i = 0; i < points.Length; i++)
+                    float reach = SelectionChrome.Reach(scale);
+                    var clip = RectangleF.Inflate(graphics.VisibleClipBounds, reach, reach);
+                    points = Array.FindAll(points, clip.Contains);
+                    if (points.Length == 0) return;
+                    var stamp = HandleStamp((float)Math.Round(scale * HatchRenderer.ScreenScale(graphics), 2));
+                    matrix.TransformPoints(points);
+                    graphics.ResetTransform();
+                    try
                     {
-                        if (!selected && i != hoveredPoint) continue;
-                        var pt = points[i];
-                        using(var path=RoundedHandle(new RectangleF(pt.X-size/2,pt.Y-size/2,size,size),2*scale))
-                        {
-                            graphics.FillPath(brush,path);
-                            graphics.DrawPath(pen,path);
-                        }
+                        foreach (var p in points)
+                            graphics.DrawImage(stamp, (int)Math.Round(p.X) - stamp.Width / 2, (int)Math.Round(p.Y) - stamp.Height / 2, stamp.Width, stamp.Height);
                     }
+                    finally { graphics.Transform = matrix; }
                 }
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine("HopperDraw handles skipped: " + ex.Message); }
         }
-        private static System.Drawing.Drawing2D.GraphicsPath RoundedHandle(RectangleF box,float diameter)
+
+        // One handle, prerendered around the centre pixel at `scale` device pixels per logical pixel. A pen stroke can show
+        // hundreds of them, and a stamp costs a fraction of a rounded path.
+        private static Bitmap _stamp;
+        private static float _stampScale;
+        private static Bitmap HandleStamp(float scale)
         {
-            var path=new System.Drawing.Drawing2D.GraphicsPath();
-            path.AddArc(box.Left,box.Top,diameter,diameter,180,90);
-            path.AddArc(box.Right-diameter,box.Top,diameter,diameter,270,90);
-            path.AddArc(box.Right-diameter,box.Bottom-diameter,diameter,diameter,0,90);
-            path.AddArc(box.Left,box.Bottom-diameter,diameter,diameter,90,90);
-            path.CloseFigure(); return path;
+            if (_stamp != null && _stampScale == scale) return _stamp;
+            float half = SelectionChrome.HandleSize(scale) / 2, diameter = 2 * scale;
+            int centre = (int)Math.Ceiling(half + scale) + 1;
+            var stamp = new Bitmap(2 * centre + 1, 2 * centre + 1, PixelFormat.Format32bppPArgb);
+            using (var g = Graphics.FromImage(stamp))
+            using (var path = new GraphicsPath())
+            using (var pen = new Pen(SelectionChrome.Blue, SelectionChrome.OutlineWidth(scale)))
+            {
+                g.SmoothingMode = SmoothingMode.HighQuality;
+                g.TranslateTransform(centre, centre);
+                path.AddArc(-half, -half, diameter, diameter, 180, 90);
+                path.AddArc(half - diameter, -half, diameter, diameter, 270, 90);
+                path.AddArc(half - diameter, half - diameter, diameter, diameter, 0, 90);
+                path.AddArc(-half, half - diameter, diameter, diameter, 90, 90);
+                path.CloseFigure();
+                g.FillPath(Brushes.White, path);
+                g.DrawPath(pen, path);
+            }
+            _stamp?.Dispose();
+            _stamp = stamp; _stampScale = scale;
+            return stamp;
         }
     }
 }

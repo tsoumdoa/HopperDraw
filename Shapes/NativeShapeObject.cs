@@ -17,7 +17,7 @@ namespace hopperdraw
     {
         public static readonly Guid TypeId = new Guid("96eaac68-5b6c-45a2-a21d-8d20720b58ed");
         private DrawShape _reference;
-        private PointF _referencePivot;
+        private PointF _referencePivot, _appliedPivot;
         private DrawShape _shape;
         private bool _onTop;
         public bool OnTop
@@ -101,7 +101,7 @@ namespace hopperdraw
                 throw new ArgumentException("A native annotation needs one readable, non-group shape.", nameof(shape));
             _reference = ShapeSnapshot.Clone(shape);
             _shape = ShapeSnapshot.Clone(shape);
-            _referencePivot = pivot;
+            _referencePivot = _appliedPivot = pivot;
             Attributes.Pivot = pivot;
             Attributes.ExpireLayout();
             Attributes.PerformLayout();
@@ -109,11 +109,13 @@ namespace hopperdraw
 
         internal void LayoutShape(PointF pivot)
         {
-            if (_reference == null || IsOpaque) return;
+            // The instance is the paint cache's version of the shape: an unmoved shape keeps it through saves and layouts.
+            if (_reference == null || IsOpaque || pivot == _appliedPivot) return;
             // Always rebuild from an unchanged reference, never accumulate floating-point deltas.
             // GH_PivotAction restores only Pivot, then expires and performs this layout.
             _shape = ShapeSnapshot.Clone(_reference);
             _shape.Move((double)pivot.X - _referencePivot.X, (double)pivot.Y - _referencePivot.Y);
+            _appliedPivot = pivot;
         }
 
         public override bool Write(GH_IWriter writer)
@@ -209,6 +211,7 @@ namespace hopperdraw
             // GDI+ can reject finite degenerate geometry; a throwing Layout would stop GH painting the channel.
             RectangleF bounds = AnnotationGeometry.BoundaryBounds(Owner.Shape);
             float half = Owner.Shape.StrokeVisible ? StyleValidation.EffectiveWidth(Owner.BaseWidth, Owner.Shape.ThicknessMultiplier) / 2 : 0;
+            _paintBounds = ShapeRenderer.PaintBounds(Owner.Shape, bounds, half);
             bounds.Inflate(half, half);
             Bounds = bounds;
         }
@@ -291,33 +294,44 @@ namespace hopperdraw
         protected override void Render(GH_Canvas canvas, Graphics graphics, GH_CanvasChannel channel) =>
             Draw(graphics, channel, canvas?.Viewport.Zoom ?? 1, Selected && channel == GH_CanvasChannel.Overlay && DrawingGate.CanEdit(canvas?.Document));
 
+        // Everything this shape can paint at this zoom, wider than the pickable Bounds: the one box for culling and
+        // caching. Two device pixels cover antialiasing and the minimum pen width. Valid after layout.
+        private RectangleF _paintBounds;
+        internal RectangleF PaintBounds(float zoom) => RectangleF.Inflate(_paintBounds, 2 / zoom, 2 / zoom);
+
+        // Whether this shape belongs to the behind-wires pass, laid out and ready to paint at this scale.
+        internal bool ReadyBehindWires(float scale)
+        {
+            if (Owner.OnTop || Owner.IsOpaque) return false;
+            PerformLayout();
+            _scale = scale;
+            return true;
+        }
+
         internal void DrawBehindWires(Graphics graphics, float zoom)
         {
-            if (Owner.OnTop || Owner.IsOpaque) return;
-            PerformLayout();
-            _scale = SelectionChrome.Scale(zoom, graphics.DpiX);
             // Graphics carries the current canvas or export-tile transform and clip.
-            if (graphics.IsVisible(Bounds)) ShapeRenderer.Render(graphics, Owner.Shape, Owner.BaseColor, Owner.BaseWidth);
+            if (ReadyBehindWires(SelectionChrome.Scale(zoom, graphics.DpiX)) && graphics.IsVisible(PaintBounds(zoom)))
+                ShapeRenderer.Render(graphics, Owner.Shape, Owner.BaseColor, Owner.BaseWidth);
         }
 
         internal void Draw(Graphics graphics, GH_CanvasChannel channel, float zoom, bool editingEnabled = false)
         {
+            if (channel != GH_CanvasChannel.Overlay || !Owner.OnTop && !Selected && !Owner.IsOpaque) return;
             PerformLayout();
             _scale = SelectionChrome.Scale(zoom, graphics.DpiX);
             if (Owner.IsOpaque)
             {
-                if (channel == GH_CanvasChannel.Overlay)
-                    using (var marker = new Pen(Selected ? SelectionChrome.Blue : Color.DarkOrange, (Selected ? 1 : 2) * _scale) { DashStyle = Selected ? DashStyle.Solid : DashStyle.Dash })
-                        graphics.DrawRectangle(marker, Bounds.X, Bounds.Y, Bounds.Width, Bounds.Height);
+                using (var marker = new Pen(Selected ? SelectionChrome.Blue : Color.DarkOrange, (Selected ? 1 : 2) * _scale) { DashStyle = Selected ? DashStyle.Solid : DashStyle.Dash })
+                    graphics.DrawRectangle(marker, Bounds.X, Bounds.Y, Bounds.Width, Bounds.Height);
                 return;
             }
-            if (Owner.OnTop && channel == GH_CanvasChannel.Overlay && graphics.IsVisible(Bounds))
+            if (Owner.OnTop && graphics.IsVisible(PaintBounds(zoom)))
                 ShapeRenderer.Render(graphics, Owner.Shape, Owner.BaseColor, Owner.BaseWidth);
-            if (Selected && channel == GH_CanvasChannel.Overlay)
-            {
-                if (editingEnabled) ShapeRenderer.Handles(graphics,Owner.Shape,-1,true,_scale);
-                else ShapeRenderer.Outline(graphics,Owner.Shape,true,_scale);
-            }
+            float reach = SelectionChrome.Reach(_scale);
+            if (!Selected || !graphics.IsVisible(RectangleF.Inflate(Bounds, reach, reach))) return;
+            if (editingEnabled) ShapeRenderer.Handles(graphics, Owner.Shape, _scale);
+            else ShapeRenderer.Outline(graphics, Owner.Shape, _scale);
         }
     }
 }
