@@ -1,5 +1,17 @@
 # Live checks
 
+## Paint layer
+
+Behind-wires annotations now paint from cached tiles while they and the zoom stay the same. The headless tests compare tiles with direct painting, but cannot run a real GH canvas.
+
+- Text: at zoom 25%, 50%, 100% and 200%, and at in-between zooms, check auto-width, boxed, bold and italic text on light and dark fills. Edges are smooth grey with no colour fringes, still readable when small, and identical behind wires, on top, in the draft preview and in an exported image. Text must not change look between the first frame at a zoom and the next repaint.
+- Pan and zoom a dense document (several hundred annotations, with hatches, clouds and pen strokes) by mouse, wheel and GH's zoom-to-selection. No seams, missing squares, slipping hatches or stale pixels, also while a solution runs and after resizing or maximising the GH window. Turn on widgets, drag wires and hover components, so that GH repaints only parts of the canvas.
+- Drag one, several and all annotations over and under others, with groups and components between them. Nothing is left behind, order never changes, and nothing jumps on release. Repeat with handle drags, restyling, moving between Behind wires and On top, reordering, delete, paste, undo and redo.
+- Edit a behind-wires text in place: the old text disappears while the editor is open and comes back on Esc, on commit and on cancelling by switching documents.
+- Two documents: switch between them, and open a second canvas on one document. Each shows only its own annotations, and an edit made in one canvas shows in the other. Close a document and a canvas; GDI object count and memory in Task Manager stay level over many switches.
+- Image export: Capture / Export Hi-Res Image at several zooms, straight after panning. The exported image shows every annotation without tile seams, and the canvas looks right afterwards. Check the document thumbnail too.
+- At 100% and 200% DPI, and when moving GH between displays that differ, check sharpness, tile alignment and that nothing is scaled. Selection handles keep their size and look, now on whole pixels: select a long pen stroke and pan until part of it is off screen.
+
 ## PR 6: text handles and selection chrome
 
 - Select auto-width and wrapped text with single/multiple paragraphs, bold/italic, each preset and a non-preset size. Drag all four corners larger and smaller: font and wrapped width scale together, line breaks hold, the opposite corner stays fixed, and the anchor follows left/top resizing. Reopen Edit text immediately after each corner drag: editor placement and font must follow the new anchor and size.

@@ -205,7 +205,9 @@ namespace hopperdraw
 
         internal static void Paint(Graphics g, DrawShape shape, GraphicsPath boundary) => Paint(g, shape, boundary, null);
 
-        internal static void Paint(Graphics g, DrawShape shape, GraphicsPath boundary, RectangleF? knownBounds)
+        // anchor: the canvas point that keeps the exact phase. Regions painted apart must share one to line up;
+        // without it the centre of the visible clip is used.
+        internal static void Paint(Graphics g, DrawShape shape, GraphicsPath boundary, RectangleF? knownBounds, PointF? anchor = null)
         {
             if (!shape.VisibleFill || boundary.PointCount == 0) return;
             var inkColor = Ink(shape.FillColor.Value, shape.FillOpacity);
@@ -266,7 +268,7 @@ namespace hopperdraw
 
                     var anchorRect = FiniteRect(viewClip) && viewClip.Width <= 1e8f && viewClip.Height <= 1e8f ? viewClip : bounds;
                     double tileCanvas = cells * cell;
-                    double cx = anchorRect.Left + anchorRect.Width * 0.5, cy = anchorRect.Top + anchorRect.Height * 0.5;
+                    double cx = anchor?.X ?? anchorRect.Left + anchorRect.Width * 0.5, cy = anchor?.Y ?? anchorRect.Top + anchorRect.Height * 0.5;
                     double ax = Math.Round(cx / tileCanvas) * tileCanvas, ay = Math.Round(cy / tileCanvas) * tileCanvas;
                     int ox = index == 9 ? 0 : AnchorPhase(ax * zoom + tx, tile.Period);
                     int oy = index == 10 ? 0 : AnchorPhase(ay * zoom + ty, tile.Period);
@@ -330,7 +332,7 @@ namespace hopperdraw
         {
             if (double.IsNaN(devicePos) || double.IsInfinity(devicePos)) return 0;
             double rem = devicePos - Math.Floor(devicePos / period) * period;
-            return PosMod((long)Math.Round(rem), period);
+            return PosMod((long)Math.Floor(rem + .5), period); // Not Math.Round: its ties would shift with the parity of a pan.
         }
 
         private static void FillSolid(Graphics g, Color color, GraphicsPath boundary)

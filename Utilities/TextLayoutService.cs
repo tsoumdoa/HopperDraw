@@ -37,6 +37,8 @@ namespace hopperdraw
         private static string GetDefaultFamily()
         { using (var font = SystemFonts.MessageBoxFont) return font.FontFamily.Name; }
         internal static float Em(TextShape shape) => (float)((shape.StylePreset == TextStylePreset.Title ? 48 : shape.StylePreset == TextStylePreset.Subtitle ? 28 : 16) * shape.SizeMultiplier);
+        // How far unwrapped text may paint past its layout box: far more than glyphs overhang, short of tall accent stacks.
+        internal static float Overhang(TextShape shape) => Em(shape) / 2;
         internal static Font Font(TextShape shape, float scale = 1)
         {
             string family = Families.Contains("Segoe UI") ? "Segoe UI" : DefaultFamily;
@@ -169,14 +171,17 @@ namespace hopperdraw
             var state = g.Save();
             try
             {
+                // Smooth greyscale edges on every route: ClearType needs an opaque backdrop, which cached tiles do not have.
+                g.TextRenderingHint = TextRenderingHint.AntiAlias;
+                // Boxed text stays inside its padding, unwrapped text inside its paint bound.
                 // Stored narrow boxes get at least one em of content, including for clipping.
-                if (shape.BoxWidth.HasValue)
-                    g.SetClip(new RectangleF(layout.Bounds.X + layout.Padding, layout.Bounds.Y + layout.Padding,
-                        Math.Max(0, layout.Bounds.Width - 2 * layout.Padding), layout.Bounds.Height - 2 * layout.Padding), System.Drawing.Drawing2D.CombineMode.Intersect);
+                float margin = shape.BoxWidth.HasValue ? -layout.Padding : Overhang(shape);
+                g.SetClip(RectangleF.Inflate(layout.Bounds, margin, margin), System.Drawing.Drawing2D.CombineMode.Intersect);
                 var font = PaintFont(shape); var format = PaintFormat;
                 using (var brush = new SolidBrush(greek ? Color.FromArgb((shape.TextColorOverride ?? basis).A, Color.Gray) : shape.TextColorOverride ?? basis))
                 {
                     var clip = g.VisibleClipBounds;
+                    clip.Inflate(layout.Em, layout.Em); // Glyphs overhang the line and run boxes tested here.
                     for (int i = 0; i < layout.Lines.Length; i++)
                     {
                         float y = layout.Bounds.Y + layout.Padding + i * layout.LineHeight;
