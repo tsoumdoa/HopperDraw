@@ -169,9 +169,8 @@ namespace hopperdraw
             _editor.Height = Clamp(Math.Max((layout.Bounds.Height - 2 * layout.Padding) * zoom, _editor.ContentSize.Height), 4);
             _editor.ResetScroll();
         }
-        // Device-pixel frame of the text being edited: its layout box, grown to enclose the editor.
         // The edited text's own box on screen, and that box grown to hold the native editor.
-        internal RectangleF TextFrame()
+        private RectangleF TextFrame()
         {
             var layout = _text.Draft.Layout; float zoom = (float)_canvas.Viewport.Zoom;
             var corner = _canvas.Viewport.ProjectPoint(layout.Bounds.Location);
