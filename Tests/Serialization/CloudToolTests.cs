@@ -61,6 +61,43 @@ internal static class CloudToolTests
                 finally {controller.Dispose();}
             }
         });
+        Program.Test("Cloud: a clouded rectangle rounds its corners, varies its lobes, and scales and moves without changing",()=>
+        {
+            FrameShape Box(double x,double y,double w,double h,double size)=>new FrameShape(P(x,y),P(x+w,y),P(x+w,y+h),P(x,y+h)) {CloudSize=size};
+            // Each lobe is two cubics from its start: 6 path points, plus the opening one.
+            PointF[] Path(DrawShape shape) { using(var path=AnnotationGeometry.Boundary(shape)) return path.PathPoints; }
+            int Lobes(DrawShape shape)=>(Path(shape).Length-1)/6;
+            foreach(var (w,h) in new[]{(120d,80d),(320d,200d),(1500d,900d),(400d,40d)})
+            {
+                int small=Lobes(Box(0,0,w,h,24)),medium=Lobes(Box(0,0,w,h,48)),large=Lobes(Box(0,0,w,h,96));
+                Program.Check(small>medium && medium>large && large>=6 && small<=80,$"lobe counts {small}/{medium}/{large} at {w}x{h}");
+            }
+            var cloud=Box(0,0,320,200,48); var points=Path(cloud);
+            var chords=Enumerable.Range(0,Lobes(cloud)).Select(i=>GeometryUtilities.Distance(points[6*i],points[6*i+6])).ToArray();
+            Program.Check(chords.Max()>1.3*chords.Min() && chords.Max()<2.2*chords.Min(),"lobes are not gently varied");
+            var moved=Path(Box(1000,-500,320,200,48)); var twice=Path(Box(0,0,640,400,96));
+            Program.Check(moved.Length==points.Length && moved.Zip(points,(a,b)=>Math.Abs(a.X-1000-b.X)+Math.Abs(a.Y+500-b.Y)).Max()<.05,"moving changed the cloud");
+            Program.Check(twice.Length==points.Length && twice.Zip(points,(a,b)=>Math.Abs(a.X-2*b.X)+Math.Abs(a.Y-2*b.Y)).Max()<.5,"zooming changed the cloud");
+            // The box corner is outside the cloud for paint, picking and fill alike; the box itself keeps its real corners.
+            cloud.FillColor=Color.Red;
+            Program.Check(!AnnotationGeometry.Interior(cloud,new PointF(1,1)) && AnnotationGeometry.Interior(cloud,new PointF(160,100)) && !AnnotationGeometry.Hit(cloud,new PointF(1,1),4,8),"corner still belongs to the cloud");
+            Program.Check(cloud.GetPoints()[0]==PointF.Empty && AnnotationGeometry.InRectangle(cloud,new RectangleF(-1,-1,322,202),false,0,true,false),"box geometry changed");
+            // The clip shortcut may skip a stroke only where there is none, also around rounded corners.
+            cloud.FillColor=null;
+            using(var whole=new Bitmap(320,200)) using(var part=new Bitmap(320,200))
+            {
+                using(var g=Graphics.FromImage(whole)) ShapeRenderer.Render(g,cloud,Color.Black,8);
+                for(int y=0;y<200;y+=20) for(int x=0;x<320;x+=20)
+                    using(var g=Graphics.FromImage(part)) { g.SetClip(new Rectangle(x,y,20,20)); ShapeRenderer.Render(g,cloud,Color.Black,8); }
+                for(int y=0;y<200;y++) for(int x=0;x<320;x++) Program.Check(whole.GetPixel(x,y).A==part.GetPixel(x,y).A,"clipped cloud lost outline");
+            }
+            foreach(double size in new[]{24d,96d})
+                using(var path=AnnotationGeometry.Boundary(new TextShape{Text="Edge to edge",CloudSize=size}))
+                {
+                    var box=new TextShape{Text="Edge to edge"}.LayoutBounds; box.Inflate(-1,-1);
+                    Program.Check(path.IsVisible(box.Left,box.Top) && path.IsVisible(box.Right,box.Bottom),"text cloud cuts its text");
+                }
+        });
         Program.Test("Line: Round edges create CurveShape through drag, draft ending and selection conversion",()=>
         {
             using(var canvas=new Grasshopper.GUI.Canvas.GH_Canvas())

@@ -200,7 +200,7 @@ namespace hopperdraw
                     if (draft.StrokeVisible)
                     {
                         stroke = StyleValidation.EffectiveWidth(_text.Owner.LineThickness, draft.ThicknessMultiplier) * zoom;
-                        using (var pen = new Pen(draft.OverrideColor ?? _text.Owner.BorderColor, stroke) { DashStyle = StyleValidation.SafeDash(draft.LineType) })
+                        using (var pen = new Pen(draft.OverrideColor ?? _text.Owner.BorderColor, stroke) { DashStyle = StyleValidation.SafeDash(draft.LineType), LineJoin = AnnotationGeometry.Clouded(draft) ? System.Drawing.Drawing2D.LineJoin.Round : System.Drawing.Drawing2D.LineJoin.Miter })
                             if (path.PointCount > 0) g.DrawPath(pen, path);
                     }
                 }

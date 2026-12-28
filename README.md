@@ -42,8 +42,10 @@ or clicking the last point finishes; clicking the first point closes a
 three-vertex outline. Choose **Edges: Sharp / Round** in the Line style row;
 Round uses the existing curve geometry and supports the same drag/click workflow.
 Existing Curve annotations still load and edit. Cloud (C) draws a cloud box,
-remembering its last arc size S/M/L = 24/48/96 units (default M), including across
-Rhino sessions. Rectangle always starts straight. Use **Edges: Straight / Cloud
+remembering its last lobe size S/M/L (default M), including across
+Rhino sessions. Clouds round the corners of their box and vary their lobes, and
+lobes grow with the cloud so that small and large ones keep the same look.
+Rectangle always starts straight. Use **Edges: Straight / Cloud
 S M L** to convert closed shapes or text boxes. Backspace or exact Ctrl+Z
 removes the last draft point; with no draft Ctrl+Z remains Grasshopper undo.
 Right-click drops a single point; with no draft it opens Grasshopper's normal

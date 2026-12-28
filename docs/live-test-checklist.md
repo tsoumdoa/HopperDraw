@@ -1,5 +1,10 @@
 # Live checks
 
+## Clouds
+
+- Press C and drag clouds from about 120 x 80 to 1500 x 900 units, with S, M and L edges, wide and very narrow. They look like clouds, not scalloped boxes, and keep their look while panning, zooming, dragging, saving and reopening. While a corner handle is dragged the lobes reflow without flicker. Try a thick, a dashed and a hatched one, and Edges: Cloud on a rectangle, ellipse and text box; no text is cut off.
+- Click the outline of a behind-wires cloud in a rounded corner: it selects on the lobes, not on the empty corner of its box.
+
 ## Paint layer
 
 Behind-wires annotations now paint from cached tiles while they and the zoom stay the same. The headless tests compare tiles with direct painting, but cannot run a real GH canvas.

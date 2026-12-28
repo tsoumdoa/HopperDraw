@@ -34,6 +34,7 @@ namespace hopperdraw
                     using (var pen = new Pen(shape.OverrideColor ?? baseColor, width))
                     {
                         pen.DashStyle = StyleValidation.SafeDash(shape.LineType);
+                        if (AnnotationGeometry.Clouded(shape)) pen.LineJoin = LineJoin.Round; // No spikes where lobes meet.
                         graphics.DrawPath(pen, boundary);
                     }
                 if (shape is TextShape text) TextLayoutService.Paint(graphics, text, baseColor);
@@ -50,7 +51,7 @@ namespace hopperdraw
         // Glyphs of unwrapped text may overhang their layout as far as TextLayoutService clips them.
         internal static RectangleF PaintBounds(DrawShape shape, RectangleF outline, float half)
         {
-            bool sharp = AnnotationGeometry.Clouded(shape) || !(shape is LineShape || TryAxisAlignedRect(shape, out _));
+            bool sharp = !(AnnotationGeometry.Clouded(shape) || shape is LineShape || TryAxisAlignedRect(shape, out _));
             float reach = sharp ? 10 * half : half;
             if (shape is TextShape text && !text.BoxWidth.HasValue) reach = Math.Max(reach, TextLayoutService.Overhang(text));
             return RectangleF.Inflate(outline, reach, reach);
@@ -66,8 +67,9 @@ namespace hopperdraw
                 float.IsNaN(clip.Height) || float.IsInfinity(clip.Height))
                 return true;
             if (clip.Width <= 0 || clip.Height <= 0) return false;
-            // A cloud's cusps are mitred inwards, so its stroke reaches further into the rectangle.
-            float margin = width * (AnnotationGeometry.Clouded(shape) ? 5f : 0.5f) + 2f / Math.Max(0.01f, HatchRenderer.ScreenScale(g));
+            // A cloud turns its corners, and dips between lobes, inside the rectangle.
+            float inset = AnnotationGeometry.Clouded(shape) ? RevisionCloud.Inset(AnnotationGeometry.BoundaryPoints(shape), shape.CloudSize) : 0;
+            float margin = inset + width * 0.5f + 2f / Math.Max(0.01f, HatchRenderer.ScreenScale(g));
             var inner = RectangleF.Inflate(rect, -margin, -margin);
             return !(inner.Width > 0 && inner.Height > 0 && inner.Contains(clip));
         }
