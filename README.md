@@ -5,7 +5,7 @@
 
 # HopperDraw
 
-Canvas annotations for Grasshopper in Rhino 8. Version 0.4.8-beta.
+Canvas annotations for Grasshopper in Rhino 8. Version 0.4.9-beta.
 
 ## Start drawing
 
