@@ -22,7 +22,7 @@ namespace hopperdraw
             var shapes = target.Shapes;
             if (shapes.Length != 1) return shapes.Length + " shapes";
             var shape = shapes[0];
-            return shape is TextShape ? "Text" : shape is FrameShape ? (shape.CloudSize>0 ? "Cloud" : "Rectangle") : shape is EllipseShape ? "Ellipse" : "Line";
+            return shape is TextShape ? "Text" : shape is FrameShape ? (shape.CloudSize>0 ? "Cloud" : "Rectangle") : shape is EllipseShape ? "Ellipse" : shape.HasHeads ? "Arrow" : "Line";
         }
         internal bool Typing;        // a text is being typed: plain keys are text, only the Ctrl chords remain
     }
@@ -346,7 +346,7 @@ namespace hopperdraw
                 Add(Part.Fill,34,target.FillShapes.Length > 0 ? "Fill color " + Keyed(StyleKeys.Digits,true) : "Fill applies to closed shapes and text boxes",target.FillShapes.Length>0); Divide();
                 for(int i=0;i<4;i++) Add(Part.Width,26,StyleTarget.WidthNames[i] + " · " + (8*StyleTarget.Widths[i]) + " units",index:i);
                 Divide(); Add(Part.Dash,28,"Line type");
-                Add(Part.Edges,28,target.LineEdges ? "Edges: Sharp / Round" : "Edges: Straight / Cloud",target.LineEdges || target.CloudShapes.Length>0);
+                Add(Part.Edges,28,target.LineEdges ? "Edges: Sharp / Round · Arrowheads" : "Edges: Straight / Cloud",target.LineEdges || target.CloudShapes.Length>0);
                 Add(Part.Layer,28,"Layer: Behind wires / On top", target is SelectionTarget || target is PenTarget);
             }
             if (target.Texts.Length > 0)
@@ -572,6 +572,23 @@ namespace hopperdraw
                     var cell=layout.Add(layout.Share(2),28);
                     cell.Text=round ? "Round" : "Sharp"; cell.Checked=target.Round==round; cell.Keep=true;
                     cell.Click=()=>target.SetRound(round);
+                }
+                layout.Heading("Arrowheads");
+                float unit=S;
+                foreach(var (start,end,tip) in new[]{(false,false,"No arrowheads"),(false,true,"Arrowhead at the end"),(true,false,"Arrowhead at the start"),(true,true,"Arrowheads at both ends")})
+                {
+                    var cell=layout.Add(layout.Share(4),28);
+                    cell.Tip=tip; cell.Checked=target.Heads==(start,end); cell.Keep=true;
+                    cell.Click=()=>target.SetHeads(start,end);
+                    cell.Draw=(g,r)=>
+                    {
+                        // In logical pixels, so that the head keeps its proportions at every DPI.
+                        var state=g.Save(); g.ScaleTransform(unit,unit);
+                        float y=(r.Top+r.Height/2)/unit;
+                        ShapeRenderer.Render(g,new LineShape(new Rhino.Geometry.Point3d(r.Left/unit+12,y,0),new Rhino.Geometry.Point3d(r.Right/unit-12,y,0))
+                            { StartHead=start,EndHead=end,ThicknessMultiplier=.1875f },Ink,8);
+                        g.Restore(state);
+                    };
                 }
                 return;
             }

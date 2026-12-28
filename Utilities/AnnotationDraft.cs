@@ -51,8 +51,9 @@ namespace hopperdraw
             var shape = MultiPoint ? Finish(mode, false) : null;
             Cancel(); return shape;
         }
+        internal bool StaysOpen; // An arrow may end on its own start.
         internal bool NearStart(Point3d p, float scale) => Held ? FreehandWouldClose(p, scale)
-            : Points.Distinct().Count() >= 3 && p.DistanceTo(Points[0]) <= 9 * scale;
+            : !StaysOpen && Points.Distinct().Count() >= 3 && p.DistanceTo(Points[0]) <= 9 * scale;
         // For a held freehand stroke the ring promises exactly what release will produce: cheap incremental gates
         // first, then the real FreehandStroke.Process (incl. degeneracy fallback), cached until samples/pointer change.
         private bool FreehandWouldClose(Point3d p, float scale)

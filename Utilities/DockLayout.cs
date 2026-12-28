@@ -22,7 +22,7 @@ namespace hopperdraw
         {
             float unit=Math.Min(scale,width/(count*38+24)),step=38*unit;
             float left=(width-(count*38+24)*unit)/2;
-            int gaps=(index>0?1:0)+(index>3?1:0)+(index>5?1:0)+(index>6?1:0);
+            int gaps=(index>0?1:0)+(index>3?1:0)+(index>6?1:0)+(index>7?1:0);
             return new RectangleF(left+index*step+gaps*6*unit+unit,4*scale,Math.Max(0,step-2*unit),34*scale);
         }
         internal static RectangleF LockDot(RectangleF cell, float scale)

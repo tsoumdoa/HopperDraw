@@ -723,7 +723,7 @@ namespace hopperdraw
             if(DrawingOwner!=null && Session.Draft.Active && !Session.Draft.Held &&
                 (data==(Keys.Control|Keys.Z) || mods==Keys.None && (key==Keys.Enter || key==Keys.Back)))
             {
-                if(key==Keys.Back || key==Keys.Z) Session.Draft.Backspace(); else if(Session.DrawMode==0) Session.CompleteDraft(Session.Draft.Finish(Session.GeometryMode,false));
+                if(key==Keys.Back || key==Keys.Z) Session.Draft.Backspace(); else if(DrawingTool.LineLike(Session.DrawMode)) Session.CompleteDraft(Session.Draft.Finish(Session.GeometryMode,false));
                 Session.Redraw(); return true;
             }
             return false;

@@ -68,9 +68,11 @@ namespace hopperdraw
         internal void StrokeNone() => Edit("Change stroke visibility", StyleAttribute.StrokeVisible, false, s => s.StrokeVisible = false);
         internal void StrokeWidth(float width) => Stroke("Change thickness", StyleAttribute.Width, width, s => s.ThicknessMultiplier = width);
         internal void StrokeDash(DashStyle dash) => Stroke("Change line type", StyleAttribute.Dash, dash, s => s.LineType = dash);
-        internal virtual bool LineEdges => Shapes.Length > 0 && Shapes.All(s => s is LineShape || s is PolylineShape p && !p.Closed || s is CurveShape c && !c.Closed);
+        internal virtual bool LineEdges => Shapes.Length > 0 && Shapes.All(s => s.SupportsHeads);
         internal virtual bool? Round => LineEdges && Uniform(Shapes,s=>s is CurveShape,out bool round) ? (bool?)round : null;
         internal virtual void SetRound(bool round) { }
+        internal virtual (bool start, bool end)? Heads => LineEdges && Uniform(Shapes,s=>(s.StartHead,s.EndHead),out var heads) ? heads : ((bool,bool)?)null;
+        internal virtual void SetHeads(bool start, bool end) { }
         internal static DrawShape WithRound(DrawShape shape, bool round)
         {
             if (!(shape is LineShape || shape is PolylineShape || shape is CurveShape)) return shape;
@@ -194,9 +196,11 @@ namespace hopperdraw
         internal DrawingSession Owner => _owner;
         private readonly bool _text;
         internal PenTarget(DrawingSession owner, bool? text = null) : base(owner.CurrentStyle) { _owner = owner; _text = text ?? owner.DrawMode == 5; }
-        internal override bool LineEdges => _owner.DrawMode==0 && !_text;
+        internal override bool LineEdges => DrawingTool.LineLike(_owner.DrawMode) && !_text;
         internal override bool? Round => LineEdges ? (bool?)_owner.RoundLine : null;
         internal override void SetRound(bool round) { if(LineEdges) { _owner.RoundLine=round; _owner.Redraw(); } }
+        internal override (bool start, bool end)? Heads => LineEdges ? (_owner.StartHead,_owner.EndHead) : ((bool,bool)?)null;
+        internal override void SetHeads(bool start, bool end) { if(LineEdges) { _owner.StartHead=start; _owner.EndHead=end; _owner.Redraw(); } }
         internal override bool? OnTop => _owner.OnTop;
         internal override void ToggleLayer() { _owner.OnTop = !_owner.OnTop; _owner.Redraw(); }
         // The pen also drops its one-shape edge override, so the next cloud uses the reset default arc.
@@ -211,7 +215,7 @@ namespace hopperdraw
         }
         internal override Color Basis => _owner.BorderColor;
         internal override DrawShape[] Shapes => new[] { Sample() };
-        internal override DrawShape[] FillShapes => _owner.DrawMode == 0 && !_text ? new DrawShape[0] : Shapes;
+        internal override DrawShape[] FillShapes => LineEdges ? new DrawShape[0] : Shapes;
         internal override DrawShape[] CloudShapes => _owner.DrawMode < 0 ? Array.Empty<DrawShape>() : FillShapes;
         protected override void Apply(string name, Action<DrawShape> change, bool fill = false, bool cloud = false)
         {
@@ -240,6 +244,8 @@ namespace hopperdraw
         internal SelectionTarget(IEnumerable<NativeShapeObject> objects, CurrentStyle current = null) : base(current) { _objects = objects.Where(o => !o.IsOpaque).ToArray(); }
         internal override void SetRound(bool round)
         { if(LineEdges) AnnotationCommands.Replace(_objects,"Change line edges",s=>WithRound(s,round)); }
+        internal override void SetHeads(bool start, bool end)
+        { if(LineEdges) AnnotationCommands.Apply(_objects,"Change arrowheads",s=>{ s.StartHead=start; s.EndHead=end; }); }
         internal override bool? OnTop => _objects.Length > 0 && _objects.All(o => o.OnTop == _objects[0].OnTop) ? (bool?)_objects[0].OnTop : null;
         internal override void ToggleLayer() => AnnotationCommands.Layer(_objects, OnTop != true);
         internal override Color Basis => Color.Black;

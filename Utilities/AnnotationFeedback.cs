@@ -17,7 +17,7 @@ namespace hopperdraw
             if (owner.Draft.Active && owner.DrawMode == 5) return "Release to type · Esc drops the placement and keeps the tool";
             if (owner.Draft.Active && (owner.DrawMode == 2 || owner.DrawMode == 6 || owner.DrawMode == 7))
                 return "Release or click the next corner to finish · Esc drops the draft and keeps the tool";
-            if (owner.DrawMode == 0 && owner.Draft.MultiPoint)
+            if (DrawingTool.LineLike(owner.DrawMode) && owner.Draft.MultiPoint)
                 return "Click to add · Enter, double-click or right-click to finish · Esc keeps the line";
             if (owner.Draft.Active) return "Click the next point · Esc or right-click drops this point and keeps the tool";
             return ToolHint(owner.DrawMode);

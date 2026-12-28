@@ -124,7 +124,7 @@ namespace hopperdraw
             _doubleClick=true;
             if(!_done && !Context && _object==null)
             {
-                if(_pendingShape==null && _session.DrawMode==0) _pendingShape=_session.Draft.Finish(_session.GeometryMode,false);
+                if(_pendingShape==null && DrawingTool.LineLike(_session.DrawMode)) _pendingShape=_session.Draft.Finish(_session.GeometryMode,false);
             }
             return GH_ObjectResponse.Handled;
         }

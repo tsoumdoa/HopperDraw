@@ -11,10 +11,13 @@ namespace hopperdraw
             new DrawingTool("Rectangle",2,"Drag to draw · Shift squares · Esc steps back",'R'),
             new DrawingTool("Ellipse",6,"Drag to draw · Shift makes a circle · Esc steps back",'O'),
             new DrawingTool("Cloud",7,"Drag a cloud box · Shift squares · Esc steps back",'C'),
+            new DrawingTool("Arrow",8,"Drag an arrow or click vertices · Shift snaps · Esc steps back",'A'),
             new DrawingTool("Line",0,"Drag a segment or click vertices · Shift snaps · Esc steps back",'L'),
             new DrawingTool("Pen",4,"Drag to draw · Release finishes · Esc steps back",'P'),
             new DrawingTool("Text",5,"Click or drag a text box · Esc returns to Select",'T') };
         internal static DrawingTool Get(int index) => All.FirstOrDefault(t=>t.Index==index) ?? All[0];
+        // Arrow is Line with a head on it: the same gestures and edges, except that it never closes on its start.
+        internal static bool LineLike(int mode) => mode == 0 || mode == 8;
         internal static bool Valid(int mode) => mode == -1 || All.Any(t=>t.Index==mode);
     }
 }

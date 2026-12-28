@@ -36,6 +36,11 @@ namespace hopperdraw
                         pen.DashStyle = StyleValidation.SafeDash(shape.LineType);
                         if (AnnotationGeometry.Clouded(shape)) pen.LineJoin = LineJoin.Round; // No spikes where lobes meet.
                         graphics.DrawPath(pen, boundary);
+                        if (shape.HasHeads)
+                        {
+                            pen.DashStyle = DashStyle.Solid; pen.LineJoin = LineJoin.Round; pen.StartCap = pen.EndCap = LineCap.Round;
+                            foreach (var head in AnnotationGeometry.Heads(shape)) graphics.DrawLines(pen, head);
+                        }
                     }
                 if (shape is TextShape text) TextLayoutService.Paint(graphics, text, baseColor);
             }

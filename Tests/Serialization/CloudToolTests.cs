@@ -122,6 +122,67 @@ internal static class CloudToolTests
                 finally {controller.Dispose();}
             }
         });
+        Program.Test("Arrow: A draws lines, elbows and curves with an end head, stays open, and leaves Line plain",()=>
+        {
+            using(var canvas=new Grasshopper.GUI.Canvas.GH_Canvas())
+            {
+                var controller=CanvasAnnotationController.Attach(canvas,()=>true);
+                try
+                {
+                    var session=controller.Session; ToolShortcut.Route(Keys.A,session.ToolKey); var pen=new PenTarget(session);
+                    DrawShape Clicks(params Point3d[] points)
+                    {
+                        foreach(var point in points) Program.Check(session.Draft.Down(session.GeometryMode,point,Point.Empty,1,false,1)==null,"a click ended the arrow");
+                        var shape=controller.TakeDraft(); session.ApplyPen(shape); return shape;
+                    }
+                    Program.Check(session.DrawMode==8 && StyleBarState.CaptionFor(pen,8)=="Next arrow","A did not arm the arrow");
+                    Program.Check(pen.LineEdges && pen.FillShapes.Length==0 && pen.CloudShapes.Length==0,"arrow offers fill or cloud");
+                    Program.Check(Drag(session) is LineShape line && line.EndHead && !line.StartHead,"arrow drag");
+                    Program.Check(Clicks(P(0,0),P(100,0),P(100,80)) is PolylineShape elbow && !elbow.Closed && elbow.EndHead,"arrow elbow");
+                    Program.Check(Clicks(P(0,0),P(100,0),P(100,80),P(0,0)) is PolylineShape loop && !loop.Closed && loop.Points.Count==4,"arrow closed on its start");
+                    pen.SetRound(true); Program.Check(Clicks(P(0,0),P(100,20),P(200,0)) is CurveShape curve && curve.EndHead,"round arrow"); pen.SetRound(false);
+                    pen.SetHeads(true,true); if(!session.Locked) session.ToggleLock(); session.Finished();
+                    Program.Check(Drag(session).StartHead && pen.Heads==(true,true),"locked arrow forgot its heads"); session.ToggleLock();
+                    session.SetTool(0); Program.Check(!Drag(session).HasHeads,"Line inherited heads");
+                    foreach(var point in new[]{P(0,0),P(100,0),P(100,80)}) session.Draft.Down(0,point,Point.Empty,1,false,1);
+                    Program.Check(session.Draft.Down(0,P(0,0),Point.Empty,1,false,1) is PolylineShape closed && closed.Closed,"Line no longer closes");
+                    session.SetTool(8); Program.Check(Drag(session).EndHead && !Drag(session).StartHead,"arrow did not start with an end head");
+                    Program.Check(!session.CurrentStyle.GeometrySample().EndHead,"heads leaked into the current style");
+                }
+                finally {controller.Dispose();}
+            }
+        });
+        Program.Test("Arrowheads: saved only when on, part of picking, windows, bounds and paint, solid on dashes, limited when short",()=>
+        {
+            var plain=new LineShape(P(0,100),P(200,100)) {ThicknessMultiplier=.5f};
+            Program.Check(!Program.Fingerprint(plain).Contains("Head"),"plain line saves heads");
+            foreach(var shape in new DrawShape[]{plain,new PolylineShape(new List<Point3d>{P(0,0),P(0,100),P(200,100)}),new CurveShape(new List<Point3d>{P(0,40),P(100,80),P(200,100)})})
+            foreach(bool start in new[]{false,true})
+            {
+                var arrow=ShapeSnapshot.Clone(shape); arrow.StartHead=start; arrow.EndHead=true;
+                var chunk=new GH_LooseChunk("Object"); new NativeShapeObject(arrow,Color.Black,8).Write(chunk);
+                var loaded=new NativeShapeObject(); Program.Check(loaded.Read(chunk) && !loaded.IsOpaque && loaded.Shape.StartHead==start && loaded.Shape.EndHead && loaded.Shape.SameStyle(arrow),"heads not saved");
+                Program.Check(StyleTarget.WithRound(arrow,true).EndHead && StyleTarget.WithRound(arrow,false).EndHead,"edges dropped heads");
+                var heads=AnnotationGeometry.Heads(arrow).ToArray();
+                Program.Check(heads.Length==(start?2:1) && heads.Last()[1]==new PointF(200,100),"tip is not on the endpoint");
+            }
+            plain.EndHead=true; var head=AnnotationGeometry.Heads(plain).Single(); var wing=head[0];
+            Program.Check(Math.Abs(wing.Y-head[2].Y)>15 && Math.Abs(wing.X-head[2].X)<.01 && wing.X<200,"head is not symmetric about the line");
+            Program.Check(AnnotationGeometry.Hit(plain,wing,1,8) && AnnotationGeometry.BoundaryBounds(plain).Contains(wing.X+.1f,wing.Y+(wing.Y<100?.1f:-.1f)),"head cannot be picked or is outside bounds");
+            Program.Check(!AnnotationGeometry.InRectangle(plain,new RectangleF(-5,95,210,10),false,8) && AnnotationGeometry.InRectangle(plain,new RectangleF(wing.X-2,wing.Y-2,4,4),true,8),"window ignores the head");
+            var attributes=(NativeShapeAttributes)new NativeShapeObject(plain,Color.Black,8).Attributes; attributes.PerformLayout();
+            Program.Check(attributes.PaintBounds(1).Contains(RectangleF.FromLTRB(wing.X-2,Math.Min(wing.Y,head[2].Y)-2,202,Math.Max(wing.Y,head[2].Y)+2)),"tiles would cut the head");
+            plain.LineType=System.Drawing.Drawing2D.DashStyle.Dot;
+            using(var bitmap=new Bitmap(220,200)) using(var g=Graphics.FromImage(bitmap))
+            {
+                ShapeRenderer.Render(g,plain,Color.Black,8);
+                for(int i=0;i<=20;i++) Program.Check(bitmap.GetPixel((int)Math.Round(wing.X+(200-wing.X)*i/20),(int)Math.Round(wing.Y+(100-wing.Y)*i/20)).A>0,"head is dashed");
+            }
+            plain.StrokeVisible=false; Program.Check(!AnnotationGeometry.Heads(plain).Any(),"hidden stroke has a head");
+            var tiny=new LineShape(P(0,0),P(10,0)) {EndHead=true,ThicknessMultiplier=2}; Program.Check(AnnotationGeometry.Heads(tiny).Single()[0].X>=5,"short arrow has an oversized head");
+            var dot=new LineShape(P(5,5),P(5,5)) {EndHead=true}; Program.Check(!AnnotationGeometry.Heads(dot).Any(),"zero-length arrow");
+            var ring=new PolylineShape(new List<Point3d>{P(0,0),P(50,0),P(50,50)},true) {EndHead=true}; Program.Check(!AnnotationGeometry.Heads(ring).Any(),"closed shape has a head");
+        });
         Program.Test("Edges: geometry, text and line controls expose the appropriate choices",()=>
         {
             using(var host=new Control{Size=new Size(800,700)}) using(var bar=new StyleBar())
@@ -134,8 +195,10 @@ internal static class CloudToolTests
                     bar.Activate(bar.Items.Single(i=>i.Part==StyleBar.Part.Edges));
                     if(shape is LineShape)
                     {
-                        Program.Check(bar.Flyout.Cells.Count(c=>c.Click!=null)==2,"Line edges lost Sharp/Round");
+                        Program.Check(bar.Flyout.Cells.Count(c=>c.Click!=null)==6,"Line edges lost Sharp/Round or arrowheads");
                         bar.Choose(bar.Flyout.Cells.Single(c=>c.Text=="Round"));Program.Check(obj.Shape is CurveShape,"Round action failed");
+                        bar.Choose(bar.Flyout.Cells.Single(c=>c.Tip=="Arrowheads at both ends"));Program.Check(obj.Shape is CurveShape && obj.Shape.StartHead && obj.Shape.EndHead && StyleBarState.CaptionFor(target,-1)=="Arrow","arrowhead action failed");
+                        bar.Choose(bar.Flyout.Cells.Single(c=>c.Text=="Sharp"));Program.Check(obj.Shape is LineShape && obj.Shape.StartHead && obj.Shape.EndHead,"Sharp dropped the arrowheads");
                     }
                     else
                     {
@@ -146,10 +209,10 @@ internal static class CloudToolTests
                 }
             }
         });
-        Program.Test("tools: exact V R O C L P T key map supports DD and single-letter selection",()=>
+        Program.Test("tools: exact V R O C A L P T key map supports DD and single-letter selection",()=>
         {
-            var keys=new[]{Keys.V,Keys.R,Keys.O,Keys.C,Keys.L,Keys.P,Keys.T};var modes=new[]{-1,2,6,7,0,4,5};
-            Program.Check(DrawingTool.All.Select(t=>t.Key).SequenceEqual(new[]{'R','O','C','L','P','T'}) && !DrawingTool.Valid(3),"old Curve tool remains");
+            var keys=new[]{Keys.V,Keys.R,Keys.O,Keys.C,Keys.A,Keys.L,Keys.P,Keys.T};var modes=new[]{-1,2,6,7,8,0,4,5};
+            Program.Check(DrawingTool.All.Select(t=>t.Key).SequenceEqual(new[]{'R','O','C','A','L','P','T'}) && !DrawingTool.Valid(3),"old Curve tool remains");
             for(int i=0;i<keys.Length;i++)
             {
                 int mode=-2;var state=new DrawingActivation();
