@@ -320,6 +320,20 @@ internal static class Program
                             }
                         });
                     });
+                    Run("a clouded text being edited previews the cloud it commits", () =>
+                    {
+                        WithController(form, (drawing, controller) =>
+                        {
+                            drawing.Viewport.Zoom=2;
+                            var shape=new TextShape { Text="Hello world Hello world Hello world",BoxWidth=80,CloudSize=48,StrokeVisible=true };
+                            controller.BeginText(controller.Session,shape,true);
+                            using(var bitmap=new Bitmap(400,400)) using(var g=Graphics.FromImage(bitmap)) controller.PaintEditorFrame(g);
+                            using(var preview=AnnotationGeometry.Boundary((PolylineShape)Field(controller,"_frameSample")))
+                            using(var committed=AnnotationGeometry.Boundary(shape))
+                                Check(preview.PointCount==committed.PointCount,"preview "+preview.PointCount+" points, committed "+committed.PointCount);
+                            controller.EndEditing(false);
+                        });
+                    });
                     Run("production text Escape shares all three routes and follows lock; existing edits select", () =>
                     {
                         WithController(form, (drawing, controller) =>

@@ -97,8 +97,11 @@ namespace hopperdraw
                         if (index<0) index=~index-1;
                         return Lerp(loop[index],loop[(index+1)%loop.Count],(d-cumulative[index])/lengths[index]);
                     }
+                    // A lobe may cut a bend by half its width, but never skip the end of a thin shape.
+                    double shortSide=Math.Min(loop.Max(p=>p.X)-loop.Min(p=>p.X),loop.Max(p=>p.Y)-loop.Min(p=>p.Y));
+                    double tolerance=Math.Min(step/2,.3*shortSide);
                     // Reflow with a larger effective step if bend subdivisions would exhaust the budget.
-                    for (int attempt=0;attempt<64;attempt++,step*=1.5)
+                    for (int attempt=0;attempt<64;attempt++,step*=1.5,tolerance*=1.5)
                     {
                         chords=new List<PointF>();
                         int count=(int)Math.Max(6,Math.Min(MaxArcs,Math.Round(perimeter/step,MidpointRounding.AwayFromZero)));
@@ -111,7 +114,7 @@ namespace hopperdraw
                             int first=Array.BinarySearch(cumulative,start); if(first<0) first=~first;
                             for(int k=first;k<cumulative.Length && cumulative[k]<end;k++)
                                 deviation=Math.Max(deviation,GeometryUtilities.DistanceToSegment(At(cumulative[k]),a,b));
-                            if (deviation>step/2 && depth<24)
+                            if (deviation>tolerance && depth<24)
                             {
                                 double mid=(start+end)/2;
                                 return Add(start,mid,depth+1) && Add(mid,end,depth+1);

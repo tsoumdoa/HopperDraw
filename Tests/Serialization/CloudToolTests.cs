@@ -84,6 +84,14 @@ internal static class CloudToolTests
             var label=new TextShape{Text="Edge to edge",CloudSize=48}; var edge=AnnotationGeometry.BoundaryPoints(label);
             var preview=new PolylineShape(edge.Select(p=>P(p.X,p.Y)).ToList(),true){CloudSize=48};
             Program.Check(Path(preview).SequenceEqual(Path(label)),"text editor preview differs from its text");
+            // Thin clouds reach both ends of their box at every length, lying or standing.
+            foreach(double size in new[]{24d,48d,96d}) foreach(bool tall in new[]{false,true})
+                for(double length=100;length<=1500;length+=7)
+                {
+                    var b=AnnotationGeometry.BoundaryBounds(tall ? Box(0,0,40,length,size) : Box(0,0,length,40,size));
+                    float start=tall ? b.Top : b.Left, end=tall ? b.Bottom : b.Right;
+                    Program.Check(start<8 && end>length-8,$"thin cloud {length} (size {size}, tall {tall}) spans {start}..{end}");
+                }
             // The box corner is outside the cloud for paint, picking and fill alike; the box itself keeps its real corners.
             cloud.FillColor=Color.Red;
             Program.Check(!AnnotationGeometry.Interior(cloud,new PointF(1,1)) && AnnotationGeometry.Interior(cloud,new PointF(160,100)) && !AnnotationGeometry.Hit(cloud,new PointF(1,1),4,8),"corner still belongs to the cloud");

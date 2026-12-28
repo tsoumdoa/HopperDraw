@@ -71,7 +71,7 @@ namespace hopperdraw
             if (!shape.HasHeads || !shape.StrokeVisible) yield break;
             var stroke = Leaf(shape).Stroke;
             if (stroke == null) yield break;
-            float size = 8 + 3 * StyleValidation.EffectiveWidth(8, shape.ThicknessMultiplier);
+            float size = HeadSize(shape);
             foreach (bool end in new[] { false, true })
             {
                 if (!(end ? shape.EndHead : shape.StartHead)) continue;
@@ -79,6 +79,7 @@ namespace hopperdraw
                 if (head != null) yield return head;
             }
         }
+        private static float HeadSize(DrawShape shape) => 8 + 3 * StyleValidation.EffectiveWidth(8, shape.ThicknessMultiplier);
         // The tip is stroke[0].
         private static PointF[] Head(PointF[] stroke, float size, bool curve)
         {
@@ -285,9 +286,9 @@ namespace hopperdraw
             var leaf = Leaf(shape);
             if (leaf.Stroke == null) return false;
             float reach = tolerance + (shape.StrokeVisible ? effectiveWidth / 2 : 0);
+            var b = leaf.Bounds; float far = reach + (shape.HasHeads ? HeadSize(shape) : 0);
+            if (point.X < b.Left - far || point.X > b.Right + far || point.Y < b.Top - far || point.Y > b.Bottom + far) return false;
             foreach (var head in Heads(shape)) if (Near(head, point, reach)) return true;
-            var b = leaf.Bounds;
-            if (point.X < b.Left - reach || point.X > b.Right + reach || point.Y < b.Top - reach || point.Y > b.Bottom + reach) return false;
             return interior && (shape is TextShape || shape.VisibleFill) && Interior(leaf, point) || Near(leaf.Stroke, point, reach);
         }
         private static bool Near(PointF[] s, PointF point, float reach)
