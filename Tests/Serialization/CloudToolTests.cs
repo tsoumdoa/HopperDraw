@@ -78,6 +78,12 @@ internal static class CloudToolTests
             var moved=Path(Box(1000,-500,320,200,48)); var twice=Path(Box(0,0,640,400,96));
             Program.Check(moved.Length==points.Length && moved.Zip(points,(a,b)=>Math.Abs(a.X-1000-b.X)+Math.Abs(a.Y+500-b.Y)).Max()<.05,"moving changed the cloud");
             Program.Check(twice.Length==points.Length && twice.Zip(points,(a,b)=>Math.Abs(a.X-2*b.X)+Math.Abs(a.Y-2*b.Y)).Max()<.5,"zooming changed the cloud");
+            // A large cloud keeps most of its box, and edited text previews (a polygon) match the committed text's cloud.
+            var wide=Box(0,0,1500,900,48); wide.FillColor=Color.Red;
+            Program.Check(AnnotationGeometry.Interior(wide,new PointF(60,60)),"large cloud lost its corners");
+            var label=new TextShape{Text="Edge to edge",CloudSize=48}; var edge=AnnotationGeometry.BoundaryPoints(label);
+            var preview=new PolylineShape(edge.Select(p=>P(p.X,p.Y)).ToList(),true){CloudSize=48};
+            Program.Check(Path(preview).SequenceEqual(Path(label)),"text editor preview differs from its text");
             // The box corner is outside the cloud for paint, picking and fill alike; the box itself keeps its real corners.
             cloud.FillColor=Color.Red;
             Program.Check(!AnnotationGeometry.Interior(cloud,new PointF(1,1)) && AnnotationGeometry.Interior(cloud,new PointF(160,100)) && !AnnotationGeometry.Hit(cloud,new PointF(1,1),4,8),"corner still belongs to the cloud");

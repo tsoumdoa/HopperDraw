@@ -219,7 +219,7 @@ namespace hopperdraw
                 {
                     GraphicsPath decorated;
                     if (shape is FrameShape)
-                        using (var rounded = RevisionCloud.Rounded(points)) decorated = RevisionCloud.Decorate(rounded, points, shape.CloudSize, true);
+                        using (var rounded = RevisionCloud.Rounded(points, shape.CloudSize)) decorated = RevisionCloud.Decorate(rounded, points, shape.CloudSize, true);
                     else decorated = RevisionCloud.Decorate(path, points, shape.CloudSize, shape is CurveShape || shape is EllipseShape);
                     if (decorated != null) { path.Dispose(); return decorated; }
                 }

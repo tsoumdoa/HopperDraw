@@ -177,7 +177,8 @@ namespace hopperdraw
             var box = new RectangleF(corner.X, corner.Y, layout.Bounds.Width * zoom, layout.Bounds.Height * zoom);
             return RectangleF.Union(box, RectangleF.Inflate(_editor.Bounds, 1, 1));
         }
-        private readonly FrameShape _frameSample = new FrameShape();
+        // A polygon, so a clouded text keeps its corners here as it does once committed.
+        private readonly PolylineShape _frameSample = new PolylineShape(new System.Collections.Generic.List<Rhino.Geometry.Point3d>(new Rhino.Geometry.Point3d[4]), true);
         // The editor hides the stored text, so the canvas paints the edited text's box (fill and border, live as
         // the style changes) and a thin editing frame around it.
         internal void PaintEditorFrame(Graphics g)
@@ -191,8 +192,8 @@ namespace hopperdraw
                 var draft = _text.Draft; var frame = EditorFrame();
                 float zoom = (float)_canvas.Viewport.Zoom, s = Math.Max(1, g.DpiX / 96f), stroke = 0;
                 var sample = _frameSample;
-                sample.TopLeft = new Rhino.Geometry.Point3d(frame.Left, frame.Top, 0); sample.TopRight = new Rhino.Geometry.Point3d(frame.Right, frame.Top, 0);
-                sample.BottomRight = new Rhino.Geometry.Point3d(frame.Right, frame.Bottom, 0); sample.BottomLeft = new Rhino.Geometry.Point3d(frame.Left, frame.Bottom, 0);
+                sample.Points[0] = new Rhino.Geometry.Point3d(frame.Left, frame.Top, 0); sample.Points[1] = new Rhino.Geometry.Point3d(frame.Right, frame.Top, 0);
+                sample.Points[2] = new Rhino.Geometry.Point3d(frame.Right, frame.Bottom, 0); sample.Points[3] = new Rhino.Geometry.Point3d(frame.Left, frame.Bottom, 0);
                 draft.CopyStyleTo(sample); sample.HatchScale = draft.HatchScale * zoom; sample.CloudSize = draft.CloudSize * zoom;
                 using (var path = AnnotationGeometry.Boundary(sample))
                 {

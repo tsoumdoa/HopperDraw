@@ -25,10 +25,10 @@ namespace hopperdraw
             return shares;
         }
         // The outline a clouded box follows: its corners are rounded away so that lobes turn them smoothly.
-        internal static GraphicsPath Rounded(PointF[] corners)
+        internal static GraphicsPath Rounded(PointF[] corners, double size)
         {
             var path = new GraphicsPath(FillMode.Winding); int n = corners.Length;
-            double radius = CornerRadius(corners);
+            double radius = CornerRadius(corners, size);
             const double k = .5522847;
             for (int i = 0; i < n; i++)
             {
@@ -41,10 +41,11 @@ namespace hopperdraw
             if (path.PointCount > 0) path.CloseFigure();
             return path;
         }
-        private static double CornerRadius(PointF[] corners) =>
-            .45 * corners.Select((p, i) => Distance(p, corners[(i + 1) % corners.Length])).Min();
+        // Limited by the lobe size, so large clouds keep most of their box: components sit in its corners.
+        private static double CornerRadius(PointF[] corners, double size) =>
+            Math.Min(3 * size, .45 * corners.Select((p, i) => Distance(p, corners[(i + 1) % corners.Length])).Min());
         // How far inside its box a clouded frame can still have outline: rounded corners, and lobes cutting across them.
-        internal static float Inset(PointF[] corners, double size) => (float)(.3 * CornerRadius(corners) +
+        internal static float Inset(PointF[] corners, double size) => (float)(.3 * CornerRadius(corners, size) +
             Step(size, corners.Select((p, i) => Distance(p, corners[(i + 1) % corners.Length])).Sum()));
         private static double Distance(PointF a, PointF b) => Math.Sqrt(((double)b.X-a.X)*(b.X-a.X)+((double)b.Y-a.Y)*(b.Y-a.Y));
         private static PointF Lerp(PointF a, PointF b, double t) => new PointF((float)(a.X+((double)b.X-a.X)*t), (float)(a.Y+((double)b.Y-a.Y)*t));
