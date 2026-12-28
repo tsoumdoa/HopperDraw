@@ -27,6 +27,11 @@ namespace hopperdraw
         public bool StrokeVisible { get; set; } = true;
         public double CloudSize { get; set; }
         public bool SupportsCloud => SupportsFill;
+        // Arrowheads, on open lines only.
+        public bool StartHead { get; set; }
+        public bool EndHead { get; set; }
+        internal bool SupportsHeads => this is LineShape || this is PolylineShape p && !p.Closed || this is CurveShape c && !c.Closed;
+        internal bool HasHeads => (StartHead || EndHead) && SupportsHeads;
         public Color? FillColor { get; set; }
         public double FillOpacity { get; set; } = 1;
         public HatchPattern Hatch { get; set; }
@@ -71,9 +76,11 @@ namespace hopperdraw
             target.OverrideColor = OverrideColor; target.ThicknessMultiplier = ThicknessMultiplier; target.LineType = LineType;
             target.StrokeVisible = StrokeVisible; target.CloudSize = CloudSize; target.FillColor = FillColor; target.FillOpacity = FillOpacity;
             target.Hatch = Hatch; target.HatchScale = HatchScale; target.HatchBackground = HatchBackground;
+            target.StartHead = StartHead; target.EndHead = EndHead;
         }
         internal bool SameStyle(DrawShape other) => OverrideColor?.ToArgb() == other.OverrideColor?.ToArgb() &&
             ThicknessMultiplier == other.ThicknessMultiplier && LineType == other.LineType && StrokeVisible == other.StrokeVisible && CloudSize == other.CloudSize &&
+            StartHead == other.StartHead && EndHead == other.EndHead &&
             FillColor?.ToArgb() == other.FillColor?.ToArgb() && FillOpacity == other.FillOpacity && Hatch == other.Hatch &&
             HatchScale == other.HatchScale && HatchBackground?.ToArgb() == other.HatchBackground?.ToArgb();
 

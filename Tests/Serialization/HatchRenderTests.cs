@@ -368,15 +368,16 @@ internal static class HatchRenderTests
                             if (bmp.GetPixel(x, y).R > 200 && bmp.GetPixel(x, y).B < 100) { anyRed = true; break; }
                     Program.Check(!anyRed, "stroke leaked into deep interior");
 
-                    // Outer stroke graze: viewport covers y in [-6..-2] above top edge y=0 (stroke half=8 reaches y=-8)
-                    g.ResetTransform(); g.TranslateTransform(-400, 6);
+                    // Outer stroke graze: viewport covers y in [-6..-2] above the middle of the top edge y=0,
+                    // clear of the cloud's rounded corners (stroke half=8 reaches y=-8)
+                    g.ResetTransform(); g.TranslateTransform(-4700, 6);
                     g.Clear(Color.White);
-                    g.SetClip(new RectangleF(400, -6, 200, 4));
+                    g.SetClip(new RectangleF(4700, -6, 500, 4));
                     ShapeRenderer.Render(g, frame, Color.Black, 8);
                     g.ResetClip();
                     bool sawStroke = false;
                     for (int y = 0; y < 4 && !sawStroke; y++)
-                        for (int x = 0; x < 200; x++)
+                        for (int x = 0; x < 500; x++)
                             if (bmp.GetPixel(x, y).ToArgb() != Color.White.ToArgb()) { sawStroke = true; break; }
                     Program.Check(sawStroke, "outer stroke graze near top edge was wrongly culled");
                 }

@@ -13,7 +13,7 @@ Place the **Hopper Draw** component (Params / Util) to open the tool strip and
 start drawing (Rectangle by default). Reopen it by double-clicking the component,
 choosing **Open drawing tools (D D)** from its context menu, or pressing **D D**
 on the canvas:
-Select (V), Rectangle (R), Ellipse (O), Cloud (C), Line (L), Pen (P), Text (T), and lock.
+Select (V), Rectangle (R), Ellipse (O), Cloud (C), Arrow (A), Line (L), Pen (P), Text (T), and lock.
 Each tool button shows its shortcut letter in the bottom-right corner.
 Each entry resumes the last-used tool in this canvas session. Automatic opening
 is for fresh placement only: opening files, pasting (one or many components),
@@ -31,7 +31,7 @@ annotations Behind wires and On top.
 
 Tools return to Select after creating one shape, with the new annotation selected.
 Click lock or press the active tool's key again to keep drawing with it. Escape
-keeps a Line (Sharp or Round) with two or more placed points as an open shape and keeps the
+keeps a Line or Arrow (Sharp or Round) with two or more placed points as an open shape and keeps the
 tool armed; a single point or held drag is dropped, with the tool still armed.
 The next Escape returns to Select, and another closes the strip. Switching tools
 (including V) also keeps valid lines and drops single points. Shift snaps lines, squares rectangles,
@@ -41,9 +41,15 @@ Line: drag for one segment, or click vertices. Enter, double-click, right-click
 or clicking the last point finishes; clicking the first point closes a
 three-vertex outline. Choose **Edges: Sharp / Round** in the Line style row;
 Round uses the existing curve geometry and supports the same drag/click workflow.
+Arrow works like Line, with a head at its end, and never closes on its start.
+**Arrowheads** in the same Edges flyout puts heads on neither, either or both ends
+of the next arrow or line, or of selected open lines and pen strokes. Heads scale
+with the stroke and stay solid on dashed lines; they are not remembered as style.
 Existing Curve annotations still load and edit. Cloud (C) draws a cloud box,
-remembering its last arc size S/M/L = 24/48/96 units (default M), including across
-Rhino sessions. Rectangle always starts straight. Use **Edges: Straight / Cloud
+remembering its last lobe size S/M/L (default M), including across
+Rhino sessions. Clouds round the corners of their box and vary their lobes, and
+lobes grow with the cloud so that small and large ones keep the same look.
+Rectangle always starts straight. Use **Edges: Straight / Cloud
 S M L** to convert closed shapes or text boxes. Backspace or exact Ctrl+Z
 removes the last draft point; with no draft Ctrl+Z remains Grasshopper undo.
 Right-click drops a single point; with no draft it opens Grasshopper's normal

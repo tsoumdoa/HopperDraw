@@ -31,7 +31,7 @@ internal static class DockTests
                     Program.Check(bar.Visible && bar.Bounds==new DockLayout(host.Size,bar.S).Style,"style state moved dock: " + dpi + " / " + width + " / " + bar.Bounds + " expected " + layout.Style + " visible " + bar.Visible);
                     Program.Check(bar.Items.All(i=>i.Bounds.Left>=0 && i.Bounds.Right<=bar.Width+.01 && i.Bounds.Bottom<=bar.Height),"clipped control");
                     if(shapes[0] is LineShape) Program.Check(!bar.Items.Single(i=>i.Part==StyleBar.Part.Fill).Enabled,"open shape fill enabled");
-                    for(int i=0;i<8;i++) Program.Check(DockLayout.ToolCell(i,8,layout.Tools.Width,dpi/96f).Right<=layout.Tools.Width+.01,"tool clipped");
+                    for(int i=0;i<9;i++) Program.Check(DockLayout.ToolCell(i,9,layout.Tools.Width,dpi/96f).Right<=layout.Tools.Width+.01,"tool clipped");
                 }
             }
         });
@@ -124,7 +124,7 @@ internal static class DockTests
         {
             foreach(float scale in new[]{1,1.5f,2,2.5f}) foreach(int width in new[]{240,420,1200})
             {
-                var cell=DockLayout.ToolCell(2,8,Math.Min(width,388*scale),scale);
+                var cell=DockLayout.ToolCell(2,9,Math.Min(width,388*scale),scale);
                 var dot=DockLayout.LockDot(cell,scale); float fit=Math.Min(1,cell.Width/(32*scale));
                 Program.Check(Math.Abs(dot.Width-4*scale*fit)<.001 && cell.Contains(dot),"dot escaped compressed cell");
                 var glyph=new RectangleF(cell.Left+(cell.Width-17*scale*fit)/2-2*scale*fit,cell.Top+(cell.Height-17*scale*fit)/2-2*scale,17*scale*fit,17*scale*fit);

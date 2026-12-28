@@ -1,5 +1,17 @@
 # Live checks
 
+## Arrows
+
+- Press A and drag an arrow; click three points for an elbow and finish with Enter, double-click, right-click and Esc in turn; repeat with Edges: Round. Clicking the start point again adds a vertex and does not close the arrow. The preview shows the head before release. Shift snaps the angle. The next press of L draws a plain line, the next A an arrow with an end head again.
+- In the Edges flyout switch Arrowheads (none, end, start, both) on the armed tool, on one and several selected lines, elbows, curves and pen strokes: one undo record per change, exact undo and redo. Copy, paste, save, reopen and drag the endpoints: heads stay on the ends.
+- Check heads with S/M/L/XL strokes and dashed lines, behind wires and on top, zoomed out and in, and while panning: no cut-off heads. A head picks and window-selects as part of its arrow.
+- The dock has nine cells and keeps its width; separators sit after Select, Cloud, Pen and Text. With the strip open, A does not reach Grasshopper; with it closed it does.
+
+## Clouds
+
+- Press C and drag clouds from about 120 x 80 to 1500 x 900 units, with S, M and L edges, wide and very narrow. They look like clouds, not scalloped boxes, and keep their look while panning, zooming, dragging, saving and reopening. While a corner handle is dragged the lobes reflow without flicker. Try a thick, a dashed and a hatched one, and Edges: Cloud on a rectangle, ellipse and text box; no text is cut off.
+- Click the outline of a behind-wires cloud in a rounded corner: it selects on the lobes, not on the empty corner of its box.
+
 ## Paint layer
 
 Behind-wires annotations now paint from cached tiles while they and the zoom stay the same. The headless tests compare tiles with direct painting, but cannot run a real GH canvas.
@@ -42,7 +54,7 @@ Behind-wires annotations now paint from cached tiles while they and the zoom sta
 
 ## PR-A: native objects
 
-- Place Hopper Draw (Params / Util), press D D, then use the strip or V/R/O/C/L/P/T keys to draw each tool; verify each new object is GH-selected.
+- Place Hopper Draw (Params / Util), press D D, then use the strip or V/R/O/C/A/L/P/T keys to draw each tool; verify each new object is GH-selected.
 - Ctrl+G immediately after a freehand stroke. Repeat after point selection, a generous window, and crossing selection for a horizontal two-point curve and a smoothed open stroke.
 - Move/nudge/group/copy/paste/delete; undo/redo; save/reopen. Check frame and stroke IDs resolve in GH groups after paste.
 - Behind wires: empty interiors allow GH window selection; a crossing box wholly inside the outline misses. Components and grips win picks.
@@ -51,7 +63,7 @@ Behind-wires annotations now paint from cached tiles while they and the zoom sta
 
 ## Component gate and D D session
 
-- Without a Hopper Draw component (also with only disabled/locked ones), the strip is hidden and D D / V/R/O/C/L/P/T pass to GH/Rhino. Existing annotations display/select/move/group/copy/paste/delete/undo normally, with selection outlines but no edit handles or in-place text editor.
+- Without a Hopper Draw component (also with only disabled/locked ones), the strip is hidden and D D / V/R/O/C/A/L/P/T pass to GH/Rhino. Existing annotations display/select/move/group/copy/paste/delete/undo normally, with selection outlines but no edit handles or in-place text editor.
 - Place Hopper Draw (Params / Util): no inputs, Count/Shapes/Text/Layers outputs, Hopper Draw body and D D message. Fresh placement opens the strip and starts Rectangle. Close it and check D D reopens. One D or a held D must not open it; use the system double-click time. An intervening key, mouse action, focus loss or file drag breaks the gesture. Close and reopen: last-used tool is remembered in that canvas session.
 - With an enabled component, a bare D is consumed while waiting for the second D. With the strip closed, digits and Shift+digits still restyle selected annotations (stroke/text and fill respectively).
 - Escape steps back exactly one level: flyout → draft → armed tool → Select → strip closed. One physical Escape must resolve only one level through duplicate Rhino/WinForms delivery, in either delivery order. Rapid distinct presses (under 250 ms apart) must each step back; a held key must not repeat. Repeat with an open style flyout over a draft and over text.
@@ -80,7 +92,7 @@ Behind-wires annotations now paint from cached tiles while they and the zoom sta
 ## PR-C: tool strip and one-shot tools
 
 - Place Hopper Draw to open the strip on empty/populated documents. Click each icon; canvas focus must stay put. Close/reopen with Escape / D D, restart GH, and check DPI scaling and canvas resize.
-- With the strip open, V/R/O/C/L/P/T switch tools from Select. Hold a key: no lock change or repeated action. Press the current key again: lock toggles. Draw each tool unlocked and locked; only unlocked tools return to Select, with one new GH-selected object.
+- With the strip open, V/R/O/C/A/L/P/T switch tools from Select. Hold a key: no lock change or repeated action. Press the current key again: lock toggles. Draw each tool unlocked and locked; only unlocked tools return to Select, with one new GH-selected object.
 - Line: first drag creates one segment; click-click-click then Enter creates an open polyline; endpoint click finishes; first-point click closes. Repeat double-click finish at zoom 25% and 200%; exactly one shape, no extra vertex/search, selection only after mouse-up.
 - Double-click on empty canvas in Select opens GH search. With an armed tool and 0/1 points it is consumed and keeps the tool; with 2+ Line (Sharp/Round) points it accepts once, with no extra vertex or search. Check the first click adding point 2, clicking the last point, and double-clicking within the drag threshold at zoom 25% and 200%.
 - Esc with 0 draft points returns to Select. With 1 point it drops only that point and keeps the tool. With 2+ Line (Sharp/Round) points it creates the exact open line and keeps the tool, regardless of lock. A second Esc selects, a third closes. Esc while holding a Line/Rectangle/Ellipse/Pen/Text drag drops the drag and keeps the tool; mouse-up afterwards must create nothing. Repeat on an already completed endpoint/first-point click before release: valid pending geometry survives.
@@ -142,7 +154,7 @@ the Rhino runtime is available; standalone tests skip those checks explicitly.
 
 ## PR 5: Cloud tool and Line edges
 
-- Check tools and shortcuts in order V R O C L P T, including D D then the letter, current-tool lock toggling and cursor badges. Pen must look like a pencil, Line must show its two vertices, and Cloud must show a cloud.
+- Check tools and shortcuts in order V R O C A L P T, including D D then the letter, current-tool lock toggling and cursor badges. Pen must look like a pencil, Line must show its two vertices, and Cloud must show a cloud.
 - C: drag or click opposite corners, in each quadrant and with Shift. New shapes are FrameShape cloud boxes. Set Cloud S/M/L (24/48/96), finish with lock on/off, switch tools, switch documents, restart Rhino: the last arc size stays remembered. Rectangle always starts straight; Cloud never leaks into the general style.
 - Line: choose Sharp/Round in Edges. Drag a segment or click multiple vertices; check Enter, double-click, right-click, Esc, tool switching and first/last-point completion. Round creates CurveShape; locked and unlocked disposition, ghost preview, snapping and undo match Sharp.
 - Select old Line/Polyline/Curve annotations and change Sharp/Round; verify geometry vertices, style, identity, selection, layer, GH groups and undo/redo survive. Open existing curve documents, edit handles, save/reopen and copy/paste.

@@ -169,15 +169,16 @@ namespace hopperdraw
             _editor.Height = Clamp(Math.Max((layout.Bounds.Height - 2 * layout.Padding) * zoom, _editor.ContentSize.Height), 4);
             _editor.ResetScroll();
         }
-        // Device-pixel frame of the text being edited: its layout box, grown to enclose the editor.
-        private RectangleF EditorFrame()
+        // The edited text's own box on screen, and that box grown to hold the native editor.
+        private RectangleF TextFrame()
         {
             var layout = _text.Draft.Layout; float zoom = (float)_canvas.Viewport.Zoom;
             var corner = _canvas.Viewport.ProjectPoint(layout.Bounds.Location);
-            var box = new RectangleF(corner.X, corner.Y, layout.Bounds.Width * zoom, layout.Bounds.Height * zoom);
-            return RectangleF.Union(box, RectangleF.Inflate(_editor.Bounds, 1, 1));
+            return new RectangleF(corner.X, corner.Y, layout.Bounds.Width * zoom, layout.Bounds.Height * zoom);
         }
-        private readonly FrameShape _frameSample = new FrameShape();
+        private RectangleF EditorFrame() => RectangleF.Union(TextFrame(), RectangleF.Inflate(_editor.Bounds, 1, 1));
+        // A polygon, so a clouded text keeps its corners here as it does once committed.
+        private readonly PolylineShape _frameSample = new PolylineShape(new System.Collections.Generic.List<Rhino.Geometry.Point3d>(new Rhino.Geometry.Point3d[4]), true);
         // The editor hides the stored text, so the canvas paints the edited text's box (fill and border, live as
         // the style changes) and a thin editing frame around it.
         internal void PaintEditorFrame(Graphics g)
@@ -191,8 +192,10 @@ namespace hopperdraw
                 var draft = _text.Draft; var frame = EditorFrame();
                 float zoom = (float)_canvas.Viewport.Zoom, s = Math.Max(1, g.DpiX / 96f), stroke = 0;
                 var sample = _frameSample;
-                sample.TopLeft = new Rhino.Geometry.Point3d(frame.Left, frame.Top, 0); sample.TopRight = new Rhino.Geometry.Point3d(frame.Right, frame.Top, 0);
-                sample.BottomRight = new Rhino.Geometry.Point3d(frame.Right, frame.Bottom, 0); sample.BottomLeft = new Rhino.Geometry.Point3d(frame.Left, frame.Bottom, 0);
+                // Lobes depend on the box, so a cloud must use the size it will have once committed.
+                var box = AnnotationGeometry.Clouded(draft) ? TextFrame() : frame;
+                sample.Points[0] = new Rhino.Geometry.Point3d(box.Left, box.Top, 0); sample.Points[1] = new Rhino.Geometry.Point3d(box.Right, box.Top, 0);
+                sample.Points[2] = new Rhino.Geometry.Point3d(box.Right, box.Bottom, 0); sample.Points[3] = new Rhino.Geometry.Point3d(box.Left, box.Bottom, 0);
                 draft.CopyStyleTo(sample); sample.HatchScale = draft.HatchScale * zoom; sample.CloudSize = draft.CloudSize * zoom;
                 using (var path = AnnotationGeometry.Boundary(sample))
                 {
@@ -200,7 +203,7 @@ namespace hopperdraw
                     if (draft.StrokeVisible)
                     {
                         stroke = StyleValidation.EffectiveWidth(_text.Owner.LineThickness, draft.ThicknessMultiplier) * zoom;
-                        using (var pen = new Pen(draft.OverrideColor ?? _text.Owner.BorderColor, stroke) { DashStyle = StyleValidation.SafeDash(draft.LineType) })
+                        using (var pen = new Pen(draft.OverrideColor ?? _text.Owner.BorderColor, stroke) { DashStyle = StyleValidation.SafeDash(draft.LineType), LineJoin = AnnotationGeometry.Clouded(draft) ? System.Drawing.Drawing2D.LineJoin.Round : System.Drawing.Drawing2D.LineJoin.Miter })
                             if (path.PointCount > 0) g.DrawPath(pen, path);
                     }
                 }
@@ -723,7 +726,7 @@ namespace hopperdraw
             if(DrawingOwner!=null && Session.Draft.Active && !Session.Draft.Held &&
                 (data==(Keys.Control|Keys.Z) || mods==Keys.None && (key==Keys.Enter || key==Keys.Back)))
             {
-                if(key==Keys.Back || key==Keys.Z) Session.Draft.Backspace(); else if(Session.DrawMode==0) Session.CompleteDraft(Session.Draft.Finish(Session.GeometryMode,false));
+                if(key==Keys.Back || key==Keys.Z) Session.Draft.Backspace(); else if(DrawingTool.LineLike(Session.DrawMode)) Session.CompleteDraft(Session.Draft.Finish(Session.GeometryMode,false));
                 Session.Redraw(); return true;
             }
             return false;

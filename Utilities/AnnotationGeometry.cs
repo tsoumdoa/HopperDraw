@@ -62,6 +62,52 @@ namespace hopperdraw
             if (shape is OpaqueShape) yield break;
             var cached = Leaf(shape).Stroke;
             if (cached != null) yield return cached;
+            foreach (var head in Heads(shape)) yield return head;
+        }
+        // Arrowheads as open chevrons (wing, tip, wing) on the ends of the line, part of its outline for picking and bounds.
+        // They scale with the stroke, but take at most half of the segment (or curve) they end.
+        internal static IEnumerable<PointF[]> Heads(DrawShape shape)
+        {
+            if (!shape.HasHeads || !shape.StrokeVisible) yield break;
+            var stroke = Leaf(shape).Stroke;
+            if (stroke == null) yield break;
+            float size = HeadSize(shape);
+            foreach (bool end in new[] { false, true })
+            {
+                if (!(end ? shape.EndHead : shape.StartHead)) continue;
+                var head = Head(end ? stroke.Reverse().ToArray() : stroke, size, shape is CurveShape);
+                if (head != null) yield return head;
+            }
+        }
+        private static float HeadSize(DrawShape shape) => 8 + 3 * StyleValidation.EffectiveWidth(8, shape.ThicknessMultiplier);
+        // The tip is stroke[0].
+        private static PointF[] Head(PointF[] stroke, float size, bool curve)
+        {
+            var tip = stroke[0];
+            int next = Array.FindIndex(stroke, p => p != tip);
+            if (next < 0) return null;
+            var back = stroke[next]; double length = GeometryUtilities.Distance(tip, back);
+            if (curve)
+            {
+                length = 0;
+                for (int i = 1; i < stroke.Length; i++) length += GeometryUtilities.Distance(stroke[i - 1], stroke[i]);
+                // Aim along the chord under the head: a pen stroke's very last segment can point anywhere.
+                double rest = .8 * Math.Min(size, length / 2);
+                for (int i = 1; i < stroke.Length; i++)
+                {
+                    double step = GeometryUtilities.Distance(stroke[i - 1], stroke[i]);
+                    if (step >= rest && step > 0)
+                    {
+                        double t = rest / step;
+                        back = new PointF((float)(stroke[i - 1].X + t * (stroke[i].X - stroke[i - 1].X)), (float)(stroke[i - 1].Y + t * (stroke[i].Y - stroke[i - 1].Y)));
+                        break;
+                    }
+                    rest -= step;
+                }
+            }
+            double reach = Math.Min(size, length / 2), angle = Math.Atan2(back.Y - tip.Y, back.X - tip.X);
+            PointF Wing(double turn) => new PointF((float)(tip.X + reach * Math.Cos(angle + turn)), (float)(tip.Y + reach * Math.Sin(angle + turn)));
+            return new[] { Wing(-.5), tip, Wing(.5) };
         }
         internal static bool Clouded(DrawShape shape) => shape.SupportsCloud && shape.CloudSize > 0;
         internal const int MaxCachedPaths = 64;
@@ -139,6 +185,7 @@ namespace hopperdraw
         internal static RectangleF BoundaryBounds(DrawShape shape)
         {
             BorrowBoundary(shape, out var bounds);
+            foreach (var head in Heads(shape)) bounds = RectangleF.Union(bounds, Bounds(head));
             return bounds;
         }
         // Every consumer uses the identical GDI+ cardinal spline and winding rule. cloud=false: the base outline
@@ -171,7 +218,10 @@ namespace hopperdraw
                 else path.AddLines(points);
                 if (cloud && Clouded(shape))
                 {
-                    var decorated = RevisionCloud.Decorate(path, points, shape.CloudSize, shape is CurveShape || shape is EllipseShape);
+                    GraphicsPath decorated;
+                    if (shape is FrameShape)
+                        using (var rounded = RevisionCloud.Rounded(points, shape.CloudSize)) decorated = RevisionCloud.Decorate(rounded, points, shape.CloudSize, true);
+                    else decorated = RevisionCloud.Decorate(path, points, shape.CloudSize, shape is CurveShape || shape is EllipseShape);
                     if (decorated != null) { path.Dispose(); return decorated; }
                 }
                 return path;
@@ -236,10 +286,13 @@ namespace hopperdraw
             var leaf = Leaf(shape);
             if (leaf.Stroke == null) return false;
             float reach = tolerance + (shape.StrokeVisible ? effectiveWidth / 2 : 0);
-            var b = leaf.Bounds;
-            if (point.X < b.Left - reach || point.X > b.Right + reach || point.Y < b.Top - reach || point.Y > b.Bottom + reach) return false;
-            if (interior && (shape is TextShape || shape.VisibleFill) && Interior(leaf, point)) return true;
-            var s = leaf.Stroke;
+            var b = leaf.Bounds; float far = reach + (shape.HasHeads ? HeadSize(shape) : 0);
+            if (point.X < b.Left - far || point.X > b.Right + far || point.Y < b.Top - far || point.Y > b.Bottom + far) return false;
+            foreach (var head in Heads(shape)) if (Near(head, point, reach)) return true;
+            return interior && (shape is TextShape || shape.VisibleFill) && Interior(leaf, point) || Near(leaf.Stroke, point, reach);
+        }
+        private static bool Near(PointF[] s, PointF point, float reach)
+        {
             for (int i = 1; i < s.Length; i++)
                 if (GeometryUtilities.DistanceToSegment(point, s[i - 1], s[i]) <= reach) return true;
             return false;

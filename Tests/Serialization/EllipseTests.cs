@@ -19,24 +19,24 @@ internal static class EllipseTests
     private static EllipseShape Ellipse() => new EllipseShape(P(20,20),P(220,120));
     internal static void Run()
     {
-        Program.Test("Ellipse strip order, eighth lock cell and shared cursor glyph work through production controls",()=>
+        Program.Test("Ellipse strip order, ninth lock cell and shared cursor glyph work through production controls",()=>
         {
             using (var canvas=new GH_Canvas { Size=new Size(900,500) })
             {
                 var controller=CanvasAnnotationController.Attach(canvas); var session=controller.Session;
                 var strip=canvas.Controls.OfType<AnnotationToolStrip>().Single(); strip.Sync();
-                Program.Check(strip.Width==(int)Math.Ceiling(DockLayout.Width*strip.S),"strip did not grow to eight cells");
+                Program.Check(strip.Width==(int)Math.Ceiling(DockLayout.Width*strip.S),"strip did not fit its nine cells");
                 var flags=BindingFlags.Instance|BindingFlags.NonPublic;
                 void Click(int index)
                 {
-                    var cell=DockLayout.ToolCell(index,8,strip.Width,strip.S);
+                    var cell=DockLayout.ToolCell(index,9,strip.Width,strip.S);
                     var e=new MouseEventArgs(MouseButtons.Left,1,(int)(cell.Left+cell.Width/2),(int)(cell.Top+cell.Height/2),0);
                     typeof(AnnotationToolStrip).GetMethod("OnMouseDown",flags).Invoke(strip,new object[]{e});
                     typeof(AnnotationToolStrip).GetMethod("OnMouseUp",flags).Invoke(strip,new object[]{e});
                 }
                 Click(2); Program.Check(session.DrawMode==6,"third strip cell did not select ellipse");
-                Click(6); Program.Check(session.DrawMode==5,"text cell was mistaken for lock");
-                Click(7); Program.Check(session.Locked && session.DrawMode==5,"eighth cell did not lock");
+                Click(7); Program.Check(session.DrawMode==5,"text cell was mistaken for lock");
+                Click(8); Program.Check(session.Locked && session.DrawMode==5,"ninth cell did not lock");
                 using (var bitmap=new Bitmap(strip.Width,strip.Height)) strip.DrawToBitmap(bitmap,new Rectangle(Point.Empty,strip.Size));
                 int cursors=DrawingCursorCache.LiveHandles;
                 using (var cache=new DrawingCursorCache()) Program.Check(cache.Get(6,96).Handle!=IntPtr.Zero,"ellipse cursor badge failed");

@@ -166,8 +166,8 @@ internal static class Program
                             {
                                 drawing.Focus(); Check(drawing.Focused, "GH canvas cannot focus");
                                 Check(CanvasDrawingShortcut.RegistrationCount(drawing)==0, "gate-off hook/filter installed");
-                                foreach (var key in new[]{Keys.R,Keys.O,Keys.L,Keys.C,Keys.P,Keys.T,Keys.V,Keys.D,Keys.D}) Tap(drawing,key);
-                                Check(!session.Activation.Open && _forwarded==9,"ungated letters or D intercepted");
+                                foreach (var key in new[]{Keys.R,Keys.O,Keys.A,Keys.L,Keys.C,Keys.P,Keys.T,Keys.V,Keys.D,Keys.D}) Tap(drawing,key);
+                                Check(!session.Activation.Open && _forwarded==10,"ungated letters or D intercepted");
                                 enabled=true; controller.RefreshGate();
                                 Check(CanvasDrawingShortcut.RegistrationCount(drawing)==1,"gate-on hook/filter missing or duplicated");
                                 controller.RefreshGate(); Check(CanvasDrawingShortcut.RegistrationCount(drawing)==1,"refresh duplicated registration");
@@ -180,7 +180,7 @@ internal static class Program
                                 Down(drawing,Keys.R); Down(drawing,Keys.R,true); Up(drawing,Keys.R); Application.DoEvents();
                                 Check(session.Locked && _forwarded==0 && _characters==0,"tool repeat/leak");
                                 Tap(drawing,Keys.R); Check(!session.Locked,"fresh press did not unlock");
-                                foreach(var entry in new[]{(Keys.O,6),(Keys.C,7),(Keys.L,0),(Keys.P,4),(Keys.T,5),(Keys.V,-1)})
+                                foreach(var entry in new[]{(Keys.O,6),(Keys.C,7),(Keys.A,8),(Keys.L,0),(Keys.P,4),(Keys.T,5),(Keys.V,-1)})
                                 { Tap(drawing,entry.Item1); Check(session.DrawMode==entry.Item2,"production tool key map wrong: "+entry.Item1); }
                                 Check(session.DrawMode==-1,"tools did not route");
                                 Tap(drawing,Keys.Escape); Check(!session.Activation.Open,"Escape in Select did not close strip");
@@ -318,6 +318,20 @@ internal static class Program
                                 Check(Math.Abs(editor.Font.Size-TextLayoutService.Em(shape)*drawing.Viewport.Zoom)<.01,"editor ignored resized font");
                                 controller.EndEditing(false);
                             }
+                        });
+                    });
+                    Run("a clouded text being edited previews the cloud it commits", () =>
+                    {
+                        WithController(form, (drawing, controller) =>
+                        {
+                            drawing.Viewport.Zoom=2;
+                            var shape=new TextShape { Text="Hello world Hello world Hello world",BoxWidth=80,CloudSize=48,StrokeVisible=true };
+                            controller.BeginText(controller.Session,shape,true);
+                            using(var bitmap=new Bitmap(400,400)) using(var g=Graphics.FromImage(bitmap)) controller.PaintEditorFrame(g);
+                            using(var preview=AnnotationGeometry.Boundary((PolylineShape)Field(controller,"_frameSample")))
+                            using(var committed=AnnotationGeometry.Boundary(shape))
+                                Check(preview.PointCount==committed.PointCount,"preview "+preview.PointCount+" points, committed "+committed.PointCount);
+                            controller.EndEditing(false);
                         });
                     });
                     Run("production text Escape shares all three routes and follows lock; existing edits select", () =>

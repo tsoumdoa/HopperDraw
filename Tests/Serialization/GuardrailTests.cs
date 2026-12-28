@@ -118,7 +118,7 @@ internal static class GuardrailTests
             using(var canvas=new GH_Canvas())
             {
                 var controller=CanvasAnnotationController.Attach(canvas); var session=controller.Session;
-                foreach(int next in new[]{-1,2,7,4,5,6})
+                foreach(int next in new[]{-1,2,7,8,4,5,6})
                 {
                     session.SetTool(0);
                     session.Draft.Down(0,new Point3d(10,10,0),Point.Empty,1,false,1);
@@ -140,7 +140,7 @@ internal static class GuardrailTests
                 var controller=CanvasAnnotationController.Attach(canvas); var session=controller.Session;
                 GH_CanvasMouseEvent Mouse(int x,int y,int clicks=1,MouseButtons button=MouseButtons.Left)=>
                     new GH_CanvasMouseEvent(canvas.Viewport,new MouseEventArgs(button,clicks,x,y,0));
-                foreach(int mode in new[]{0,2,7,4,6})
+                foreach(int mode in new[]{0,8,2,7,4,6})
                 foreach(int count in new[]{0,1})
                 {
                     session.SetTool(mode);
