@@ -37,13 +37,23 @@ namespace hopperdraw
         }
         internal void RefreshGate()
         {
+            // A context change can finish loading shapes without an ObjectsAdded event.
+            _selected = null;
             bool enabled = Session.Eligible;
             if (enabled == _enabled) return;
             _enabled = enabled;
             if (enabled)
             {
                 _hook = CanvasDrawingShortcut.Register(_canvas);
-                if (_hook != null) { _hook.Mouse = Message; _hook.Command = Command; _hook.Lost = Lost; _hook.ContextMenu = ConsumeContextMenu; }
+                if (_hook != null)
+                {
+                    _hook.Mouse = Message;
+                    _hook.Command = Command;
+                    _hook.Lost = Lost;
+                    _hook.Drawing = () => Session.HasTool || Session.Draft.Active || _text != null;
+                    _hook.InterruptGesture = Session.Activation.ResetGesture;
+                    _hook.ContextMenu = ConsumeContextMenu;
+                }
                 ObserveRhinoEscape(true);
             }
             else
@@ -296,7 +306,7 @@ namespace hopperdraw
                 hash = hash * 31 + (drawing?.DrawMode ?? -1);
                 hash = hash * 31 + (Session.Activation.Open ? 1 : 0);
                 hash = hash * 31 + _canvas.ClientSize.Width; hash = hash * 31 + _canvas.ClientSize.Height; hash = hash * 31 + _canvas.DeviceDpi;
-                if (_text == null)
+                if (_enabled && _text == null)
                     foreach (var obj in Selected) hash = hash * 31 + obj.InstanceGuid.GetHashCode();
                 return hash;
             }
@@ -448,7 +458,14 @@ namespace hopperdraw
         {
             if (!FreshEscape(hwnd)) return true;
             // Slow work (adding a shape, repainting) must not let this press's other copy look fresh.
-            try { return ResolveFreshEscape(); } finally { _lastEscapeTick = Environment.TickCount; }
+            try
+            {
+                var handled = ResolveFreshEscape();
+                // Rhino can deliver Escape without a corresponding canvas keydown.
+                if (handled && !hwnd) CanvasDrawingShortcut.NotifyClaim(_canvas, Keys.Escape);
+                return handled;
+            }
+            finally { _lastEscapeTick = Environment.TickCount; }
         }
         private bool ResolveFreshEscape()
         {
@@ -554,7 +571,12 @@ namespace hopperdraw
         private void DragDropped(object sender, DragEventArgs e) { _externalDrag=false; }
         private readonly AnnotationToolStrip _tools;
         internal DrawingSession DrawingOwner => Session.HasTool && Session.Eligible ? Session : null;
-        internal NativeShapeObject[] Selected => _canvas.Document?.Objects.OfType<NativeShapeObject>().Where(o => o.Attributes.Selected && !o.IsOpaque).ToArray() ?? new NativeShapeObject[0];
+        // Hover and overlay painting share a snapshot in document order. Native
+        // attributes notify selection changes, so idle frames never rescan objects.
+        private NativeShapeObject[] _selected;
+        internal NativeShapeObject[] Selected => _selected ?? (_selected =
+            _canvas.Document?.Objects.OfType<NativeShapeObject>().Where(o => o.Attributes.Selected && !o.IsOpaque).ToArray()
+            ?? Array.Empty<NativeShapeObject>());
         internal static CanvasAnnotationController Attach(GH_Canvas canvas, Func<bool> gate = null)
         {
             if (canvas == null || canvas.IsDisposed) return null;
@@ -569,22 +591,28 @@ namespace hopperdraw
             if (canvas == null || canvas.IsDisposed || component.Locked ||
                 !ReferenceEquals(component.OnPingDocument(), canvas.Document) || !DrawingGate.CanEdit(canvas.Document)) return false;
             var controller = Attach(canvas);
-            return controller != null && controller.Session.Activation.Activate(controller.Session.Eligible, controller.Session.SetTool);
+            if (controller == null || !controller.Session.Activation.Activate(controller.Session.Eligible, controller.Session.SetTool)) return false;
+            controller.ClaimPointer();
+            return true;
         }
         internal static void EditNative(GH_Canvas canvas, NativeShapeObject obj)
         {
             var controller=Attach(canvas);
             if (controller != null && obj.Shape is TextShape text && !obj.IsOpaque) controller.BeginText(controller.Session,text,false);
         }
+        // These controls intentionally leave keyboard focus on the canvas.
+        private void ClaimPointer() => CanvasDrawingShortcut.NotifyClaim(_canvas, Keys.None);
+
         private CanvasAnnotationController(GH_Canvas canvas, Func<bool> gate)
         {
             _canvas=canvas; _gateOverride=gate; Session=new DrawingSession(canvas,this);
             try
             {
             _hints=new AnnotationHintClock(() => { if(!canvas.IsDisposed) { UpdateHints(); canvas.Invalidate(); } });
-            _bar=new StyleBar { Source=BarState,Modal=StyleModal };
+            _bar=new StyleBar { Source=BarState,Modal=StyleModal,PointerPressed=ClaimPointer };
             _bar.Attach(canvas);
             _tools=new AnnotationToolStrip(canvas,Session);
+            _tools.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) ClaimPointer(); };
             canvas.DragEnter+=DragEntered; canvas.DragLeave+=DragLeft; canvas.DragDrop+=DragDropped;
             canvas.DocumentChanged+=DocumentChanged; canvas.ViewportChanged+=ViewportChanged;
             canvas.Disposed+=Disposed; canvas.MouseMove+=Hover; canvas.Resize+=CanvasResized;
@@ -600,12 +628,18 @@ namespace hopperdraw
 
         private bool CanActivate() => Session.Eligible && _text==null && _canvas.ActiveInteraction==null && _canvas.ActiveWidget==null && _canvas.ActiveObject==null && !_canvas.RecordPreviewBoundary;
         internal void EndEditing(bool commit) => EndText(commit);
-        private void SelectionChanged(NativeShapeObject obj) { if(ReferenceEquals(obj.OnPingDocument(),_canvas.Document)) QueueBar(); }
+        private void SelectionChanged(NativeShapeObject obj)
+        {
+            if (!ReferenceEquals(obj.OnPingDocument(), _canvas.Document)) return;
+            _selected = null;
+            QueueBar();
+        }
         private void ObjectsChanged(object sender, GH_DocObjectEventArgs e)
         {
-            ObserveGate();
+            bool shapesChanged = e.Objects.Any(obj => obj is NativeShapeObject);
+            if (shapesChanged) _selected = null;
             Lost();
-            if(_text!=null && !_text.IsNew && !_canvas.Document.Objects.OfType<NativeShapeObject>().Any(o=>o.Shape.PersistentId==_text.TargetId)) EndText(false);
+            if(shapesChanged && _text!=null && !_text.IsNew && !_canvas.Document.Objects.OfType<NativeShapeObject>().Any(o=>o.Shape.PersistentId==_text.TargetId)) EndText(false);
             QueueBar();
         }
         private void DocumentChanged(GH_Canvas sender, GH_CanvasDocumentChangedEventArgs e)
@@ -616,7 +650,7 @@ namespace hopperdraw
             if(_disposed) return; _disposed=true;
             _textEpoch++; EndText(false); Lost();
             if(_textDocument!=null) { _textDocument.UndoStateChanged-=TextUndoChanged; _textDocument.ObjectsAdded-=ObjectsChanged; _textDocument.ObjectsDeleted-=ObjectsChanged; }
-            _textDocument=null; _hook?.Dispose(); Controllers.Remove(_canvas);
+            _textDocument=null; _selected=null; _hook?.Dispose(); Controllers.Remove(_canvas);
             if (_gate != null) _gate.Changed -= RefreshGate;
             _gate = null;
             _canvas.DragEnter-=DragEntered; _canvas.DragLeave-=DragLeft; _canvas.DragDrop-=DragDropped;
@@ -690,6 +724,7 @@ namespace hopperdraw
             if(handle<0 && drawing==null || message==0x204 && drawing==null) return;
             if(message==0x204) { handle=-1; handleObject=null; }
             if(!rightDraft && handle<0 && message!=0x203 && CanvasObjectAt(p) && drawing?.Draft.MultiPoint!=true) return;
+            ClaimPointer();
             var interaction=new AnnotationInteraction(this,_canvas,mouse,handleObject,handle);
             if(rightDraft) _suppressContextMenu=true; // this right press belongs to the draft, not to GH's menu
             _canvas.ActiveInteraction=interaction; interaction.RespondToMouseDown(_canvas,mouse);
@@ -739,6 +774,9 @@ namespace hopperdraw
         private void UpdateHover(MouseEventArgs e)
         {
             if(_canvas.ActiveInteraction!=null || _canvas.ActiveObject!=null || _canvas.ActiveWidget!=null) return;
+            // Component hit tests can visit every grip on the canvas. Without
+            // an armed tool or a selected shape there is no cursor to display.
+            if (!_enabled || (DrawingOwner == null && Selected.Length == 0)) { ResetCursor(); return; }
             Cursor cursor=null;
             if(Eligible(e.Location))
             {

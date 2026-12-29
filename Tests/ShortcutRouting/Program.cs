@@ -220,6 +220,19 @@ internal static class Program
                     using (var a = CanvasDrawingShortcut.Register(canvas))
                     using (var b = CanvasDrawingShortcut.Register(canvas))
                     {
+                        Run("idle mouse motion bypasses the drawing command router", () =>
+                        {
+                            int deliveries = 0;
+                            a.Mouse = (msg, args, after) => deliveries++;
+                            try
+                            {
+                                SendMessage(canvas.Handle, 0x200, IntPtr.Zero, IntPtr.Zero);
+                                Check(deliveries == 0, "mouse movement delivered duplicate drawing callbacks");
+                                SendMessage(canvas.Handle, 0x20a, IntPtr.Zero, IntPtr.Zero);
+                                Check(deliveries == 1, "wheel interruption should reach the router once");
+                            }
+                            finally { a.Mouse = null; }
+                        });
                         Run("inline editor bypasses hostile KeyPreview and menus while letters and editing stay native", () =>
                         {
                             int previews = 0, native = 0, commands = 0;

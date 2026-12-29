@@ -15,6 +15,24 @@ namespace hopperdraw
         private const int SystemKeyDownMessage = 0x104;
         private const int SystemKeyUpMessage = 0x105;
         private const int SystemCharacterMessage = 0x106;
+        // Peers on this canvas cannot otherwise see commands consumed by the
+        // message filter. Mark claims separately from ordinary key observations.
+        private const int ClaimedKeyDown = 0x10000 | KeyDownMessage;
+        private static readonly int DrawingActive = Environment.OSVersion.Platform == PlatformID.Win32NT
+            ? RegisterWindowMessage("Hopper.Grasshopper.CanvasShortcut.DrawingActive.v1") : 0;
+        private static readonly int KeyObserved = Environment.OSVersion.Platform == PlatformID.Win32NT
+            ? RegisterWindowMessage("Hopper.Grasshopper.CanvasShortcut.KeyObserved.v1") : 0;
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int RegisterWindowMessage(string name);
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+        internal static void NotifyClaim(Control canvas, Keys key)
+        {
+            if (KeyObserved != 0 && canvas.IsHandleCreated && canvas.Focused)
+                SendMessage(canvas.Handle, KeyObserved, new IntPtr((int)key),
+                    new IntPtr(ClaimedKeyDown));
+        }
+
         private const int KillFocusMessage = 0x8;
         private static readonly Dictionary<Control, CanvasDrawingShortcut> Hooks = new Dictionary<Control, CanvasDrawingShortcut>();
         // Each entry owns exactly one HWND hook and one Application message filter.
@@ -42,8 +60,8 @@ namespace hopperdraw
             private CanvasDrawingShortcut _hook;
             internal Action<int, MouseEventArgs, bool> Mouse;
             internal Func<Keys, bool> Command;
-            internal Action Lost;
-            internal Func<bool> ContextMenu;
+            internal Action Lost, InterruptGesture;
+            internal Func<bool> ContextMenu, Drawing;
 
 
             internal Registration(CanvasDrawingShortcut hook)
@@ -133,7 +151,9 @@ namespace hopperdraw
             foreach (var owner in _owners.ToArray())
                 if (owner.Command?.Invoke(key | Control.ModifierKeys) == true)
                 {
-                    _commandsDown.Add(key); return true;
+                    _commandsDown.Add(key);
+                    NotifyClaim(_canvas, key);
+                    return true;
                 }
             return false;
         }
@@ -180,7 +200,10 @@ namespace hopperdraw
         }
         private void RouteMouse(int message, IntPtr location, bool after)
         {
-            if (message < 0x200 || message > 0x215) return;
+            // RouteMessage only needs presses, the wheel and the completed right
+            // release. Mouse movement already reaches the canvas Hover handler.
+            if (after ? message != 0x205 :
+                message != 0x201 && message != 0x203 && message != 0x204 && message != 0x20a) return;
             int packed = unchecked((int)location.ToInt64());
             var button = message >= 0x204 && message <= 0x206 ? MouseButtons.Right :
                 message >= 0x201 && message <= 0x203 ? MouseButtons.Left : Control.MouseButtons;
@@ -190,6 +213,13 @@ namespace hopperdraw
         }
         protected override void WndProc(ref Message message)
         {
+            if (message.Msg == DrawingActive && DrawingActive != 0)
+            {
+                foreach (var owner in _owners.ToArray())
+                    if (owner.Drawing?.Invoke() == true) { message.Result = new IntPtr(1); return; }
+            }
+            if (message.Msg == KeyObserved && KeyObserved != 0 && (Keys)message.WParam.ToInt32() != Keys.D)
+                foreach (var owner in _owners.ToArray()) owner.InterruptGesture?.Invoke();
             if (message.Msg == 0x7b)
                 foreach (var owner in _owners.ToArray())
                     if (owner.ContextMenu?.Invoke() == true) { message.Result = IntPtr.Zero; return; }

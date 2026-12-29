@@ -5,7 +5,7 @@
 
 # HopperDraw
 
-Canvas annotations for Grasshopper in Rhino 8. Version 0.4.9-beta.
+Canvas annotations for Grasshopper in Rhino 8. Version 0.4.10-beta.
 
 ## Start drawing
 
@@ -22,6 +22,10 @@ Draw component in the current document on Windows; a locked component cannot
 open tools even when another component enables drawing. Escape steps back one level:
 flyout → draft → armed tool → Select → strip closed. With an enabled component,
 a bare D is consumed while waiting for the second D.
+
+With both HopperDraw and HopperGroup updated, pressing Escape on the canvas
+also cancels a pending GG destination. Starting a drawing shortcut clears that
+destination before the next click. Mixed G and D taps interrupt each other.
 
 The component always displays **Hopper Draw** on its body. Its read-only outputs
 update with annotation edits, paste and undo: **Count** includes unreadable

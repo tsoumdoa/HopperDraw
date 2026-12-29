@@ -49,8 +49,16 @@ namespace hopperdraw
                 document.ContextChanged += ContextChanged;
                 Refresh();
             }
-            private void ObjectsChanged(object sender, GH_DocObjectEventArgs e) => Refresh();
-            private void UndoChanged(object sender, GH_DocUndoEventArgs e) => Refresh();
+            private void ObjectsChanged(object sender, GH_DocObjectEventArgs e)
+            {
+                if (e.Objects.Any(obj => obj is HopperDrawComponent)) Refresh();
+            }
+            private void UndoChanged(object sender, GH_DocUndoEventArgs e)
+            {
+                // History replay can restore Locked silently. Simply recording an
+                // edit does not require another scan of the entire document.
+                if (e.Operation == GH_UndoOperation.Undo || e.Operation == GH_UndoOperation.Redo) Refresh();
+            }
             private void ContextChanged(object sender, GH_DocContextEventArgs e) => Refresh();
             private void ObjectChanged(IGH_DocumentObject sender, GH_ObjectChangedEventArgs e)
             {

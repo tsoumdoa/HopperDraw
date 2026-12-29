@@ -84,6 +84,31 @@ internal static class ComponentGateTests
             Console.WriteLine("SKIP (requires Rhino runtime): component add/delete/disable and undo/redo hooks, document switches, legacy enabler undo, and GH image-export paint order.");
             return;
         }
+        Program.Test("idle annotation selection is shared until selection or document changes", () =>
+        {
+            NativeShapeTests.RegisterTypes(true);
+            using (var document = new GH_Document { Enabled = false })
+            using (var canvas = new GH_Canvas())
+            {
+                canvas.Document = document;
+                var controller = CanvasAnnotationController.Attach(canvas);
+                var state = DrawingGate.Observe(document);
+                int refreshes = 0;
+                state.Changed += () => refreshes++;
+                var shape = new NativeShapeObject();
+                document.AddObject(shape, false);
+                shape.Attributes.Selected = true;
+                var selected = controller.Selected;
+                Program.Check(selected.Length == 1 && selected[0] == shape && ReferenceEquals(selected, controller.Selected),
+                    "idle selection was stale or rescanned");
+                shape.Attributes.Selected = false;
+                Program.Check(controller.Selected.Length == 0, "deselection retained an annotation");
+                shape.Attributes.Selected = true;
+                Program.Check(controller.Selected.Length == 1, "reselection missed an annotation");
+                document.RemoveObject(shape, false);
+                Program.Check(controller.Selected.Length == 0 && refreshes == 0, "deleted annotation retained or gate rescanned");
+            }
+        });
         Program.Test("document gate follows add/delete, disabled state, undo/redo and document switches without retaining input hooks", () =>
         {
             NativeShapeTests.RegisterTypes(true);
