@@ -460,10 +460,9 @@ namespace hopperdraw
             // Slow work (adding a shape, repainting) must not let this press's other copy look fresh.
             try
             {
-                var handled = ResolveFreshEscape();
-                // Rhino can deliver Escape without a corresponding canvas keydown.
-                if (handled && !hwnd) CanvasDrawingShortcut.NotifyClaim(_canvas, Keys.Escape);
-                return handled;
+                // HopperGroup observes Rhino Escape directly. Replaying a deferred
+                // notification here could cancel a newer destination gesture.
+                return ResolveFreshEscape();
             }
             finally { _lastEscapeTick = Environment.TickCount; }
         }
