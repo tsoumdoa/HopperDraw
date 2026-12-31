@@ -7,7 +7,7 @@ using System.Windows.Forms;
 // compiled in, so a change on HopperDraw's side has to fail here.
 internal sealed class ShortcutPeer : NativeWindow, IDisposable
 {
-    internal const int KeyDown = 0x100, KeyUp = 0x101, SystemKeyDown = 0x104, ClaimedKeyDown = 0x10100;
+    internal const int KeyDown = 0x100, KeyUp = 0x101, SystemKeyDown = 0x104, SystemKeyUp = 0x105, ClaimedKeyDown = 0x10100;
     internal static readonly int DrawingActive = RegisterWindowMessage("Hopper.Grasshopper.CanvasShortcut.DrawingActive.v1");
     internal static readonly int KeyObserved = RegisterWindowMessage("Hopper.Grasshopper.CanvasShortcut.KeyObserved.v1");
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int RegisterWindowMessage(string name);
@@ -50,7 +50,7 @@ internal sealed class ShortcutPeer : NativeWindow, IDisposable
             if (kind == ClaimedKeyDown && AsksDrawing) Pending = false; // Group before 0.2.17 only drops the tap
             if ((Keys)message.WParam.ToInt32() != _key || kind != KeyDown && kind != KeyUp) Armed = false;
         }
-        else if (message.Msg == KeyDown || message.Msg == KeyUp)
+        else if (message.Msg == KeyDown || message.Msg == KeyUp || message.Msg == SystemKeyDown || message.Msg == SystemKeyUp)
         {
             SendMessage(Handle, KeyObserved, message.WParam, new IntPtr(message.Msg));
             if (message.Msg == KeyDown && (Keys)message.WParam.ToInt32() == _key && _canvas.Focused

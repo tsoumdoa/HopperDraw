@@ -230,7 +230,8 @@ namespace hopperdraw
                 // Claims have their own lParam, so they cannot answer themselves.
                 long kind = message.LParam.ToInt64();
                 if (kind == KeyDownMessage && Drawing) { _peerKey = key; NotifyClaim(_canvas, key); }
-                else if (kind == KeyDownMessage && key != _peerKey) _peerKey = Keys.None; // a newer gesture; same key: held
+                // Any other key's press or claim already made peers drop the tap. Same key: still held.
+                else if (kind != KeyUpMessage && key != _peerKey) _peerKey = Keys.None;
                 else if (kind == KeyUpMessage && key == _peerKey) { _peerKey = Keys.None; NotifyClaim(_canvas, key); }
             }
             if (message.Msg == 0x7b)

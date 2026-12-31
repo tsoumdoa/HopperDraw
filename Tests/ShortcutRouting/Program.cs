@@ -549,6 +549,9 @@ internal static class Program
                             RhinoEscape(controller); Fresh("a release in another control");
                             Hold(); drawing.Recreate(); drawing.Focus();
                             RhinoEscape(controller); Fresh("a release lost with the canvas handle");
+                            Hold(); SendMessage(drawing.Handle, 0x104, new IntPtr((int)Keys.Menu), new IntPtr(1));
+                            SendMessage(drawing.Handle, 0x105, new IntPtr((int)key), new IntPtr(1));
+                            RhinoEscape(controller); Fresh("a release while Alt is down");
                             Hold(); RhinoEscape(controller); tap(Keys.H); peer.Pending = true;
                             HostKey(drawing, key, up:true); Check(peer.Pending, "a late release cancelled a newer gesture");
                             Hold(); _peerGate = false; controller.RefreshGate();
