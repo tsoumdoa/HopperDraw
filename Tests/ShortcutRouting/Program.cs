@@ -534,6 +534,30 @@ internal static class Program
                             }
                         });
                     });
+                    Run("a peer key held from drawing affects neither a newer gesture nor the next fresh taps", () =>
+                    {
+                        EachPeer(form, (drawing, controller, peer, key, tap) =>
+                        {
+                            void Fresh(string after)
+                            {
+                                int runs = peer.Runs;
+                                tap(key); Check(peer.Runs == runs, "one tap ran the command after " + after);
+                                tap(key); Check(peer.Runs == runs + 1, "fresh double tap failed after " + after);
+                            }
+                            void Hold() { controller.Session.SetTool(0); ResetEscapePair(controller); HostKey(drawing, key); }
+                            Hold(); text.Focus(); HostKey(text, key, up:true); drawing.Focus();
+                            RhinoEscape(controller); Fresh("a release in another control");
+                            Hold(); drawing.Recreate(); drawing.Focus();
+                            RhinoEscape(controller); Fresh("a release lost with the canvas handle");
+                            Hold(); RhinoEscape(controller); tap(Keys.H); peer.Pending = true;
+                            HostKey(drawing, key, up:true); Check(peer.Pending, "a late release cancelled a newer gesture");
+                            Hold(); _peerGate = false; controller.RefreshGate();
+                            HostKey(drawing, key, up:true); Fresh("the gate closed with the key held");
+                            _peerGate = true; controller.RefreshGate();
+                            Hold(); controller.Dispose();
+                            HostKey(drawing, key, up:true); Fresh("disposal with the key held");
+                        });
+                    });
                     Run("a peer key held while drawing ends does not start its command", () =>
                     {
                         EachPeer(form, (drawing, controller, peer, key, tap) =>

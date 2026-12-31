@@ -131,6 +131,7 @@ namespace hopperdraw
 
         private void Detach()
         {
+            if (_peerKey != Keys.None) NotifyClaim(_canvas, _peerKey); // its release will not be seen
             Application.RemoveMessageFilter(this);
             Hooks.Remove(_canvas);
             _canvas.HandleCreated -= HandleCreated;
@@ -229,6 +230,7 @@ namespace hopperdraw
                 // Claims have their own lParam, so they cannot answer themselves.
                 long kind = message.LParam.ToInt64();
                 if (kind == KeyDownMessage && Drawing) { _peerKey = key; NotifyClaim(_canvas, key); }
+                else if (kind == KeyDownMessage && key != _peerKey) _peerKey = Keys.None; // a newer gesture; same key: held
                 else if (kind == KeyUpMessage && key == _peerKey) { _peerKey = Keys.None; NotifyClaim(_canvas, key); }
             }
             if (message.Msg == 0x7b)
@@ -237,7 +239,7 @@ namespace hopperdraw
             RouteMouse(message.Msg, message.LParam, false);
             if (message.Msg == KillFocusMessage || message.Msg == 0x215 || message.Msg == 0x1f)
             {
-                if(message.Msg==KillFocusMessage) _commandsDown.Clear();
+                if(message.Msg==KillFocusMessage) { _commandsDown.Clear(); _peerKey = Keys.None; }
                 foreach (var registration in _owners.ToArray()) registration.Lost?.Invoke();
             }
             if (message.Msg == KeyDownMessage && RouteCommand((Keys)message.WParam.ToInt32(), (message.LParam.ToInt64() & (1L << 30)) != 0)) { OwnCommandCharacter((Keys)message.WParam.ToInt32(), message.LParam); message.Result = IntPtr.Zero; return; }

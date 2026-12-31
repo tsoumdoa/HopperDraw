@@ -43,6 +43,7 @@ internal sealed class ShortcutPeer : NativeWindow, IDisposable
 
     protected override void WndProc(ref Message message)
     {
+        if (message.Msg == 0x8) Armed = false; // WM_KILLFOCUS
         if (message.Msg == KeyObserved)
         {
             int kind = message.LParam.ToInt32();
