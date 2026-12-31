@@ -164,4 +164,4 @@ the Rhino runtime is available; standalone tests skip those checks explicitly.
 
 ## FF and GG while drawing
 
-- With HopperFormat and HopperGroup installed, select two components, start a Line, click two points and pause. FF and GG do nothing. Esc drops the draft, Esc again leaves the tool; then FF and GG work on the first fresh double tap. Repeat with a text box open, after switching documents mid-draft, and with the plugins' components added in the opposite order.
+- With HopperFormat and HopperGroup installed, select two components, start a Line, click two points and pause. FF and GG do nothing. Esc keeps the line drawn so far, Esc again leaves the tool; then FF and GG work on the first fresh double tap. Repeat with a text box open, after switching documents mid-draft, and with the plugins' components added in the opposite order.

@@ -27,8 +27,8 @@ With both HopperDraw and HopperGroup updated, pressing Escape on the canvas
 also cancels a pending GG destination. Starting a drawing shortcut clears that
 destination before the next click. Mixed G and D taps interrupt each other.
 While a drawing tool is armed, between points or while typing text, FF and GG do
-nothing, also with older HopperFormat and HopperGroup versions. An older
-HopperFormat may still show its "tap F again" hint.
+nothing. This includes HopperFormat 0.1.5, which may still show its "tap F again"
+hint, and HopperGroup from 0.2.7.
 
 The component always displays **Hopper Draw** on its body. Its read-only outputs
 update with annotation edits, paste and undo: **Count** includes unreadable

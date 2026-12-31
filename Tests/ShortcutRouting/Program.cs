@@ -519,6 +519,21 @@ internal static class Program
                             tap(key); Check(peer.Runs == 2, "fresh double tap did not run after drawing");
                         });
                     });
+                    Run("a peer tap made while drawing does not count after an Escape only Rhino delivers", () =>
+                    {
+                        EachPeer(form, (drawing, controller, peer, key, tap) =>
+                        {
+                            foreach (bool held in new[] { false, true })
+                            {
+                                int runs = peer.Runs; controller.Session.SetTool(0); ResetEscapePair(controller);
+                                if (held) HostKey(drawing, key); else tap(key);
+                                RhinoEscape(controller); Check(!controller.Session.HasTool, "Rhino Escape did not leave the tool");
+                                if (held) HostKey(drawing, key, up:true);
+                                tap(key); Check(peer.Runs == runs, "one fresh tap ran the command (held: " + held + ")");
+                                tap(key); Check(peer.Runs == runs + 1, "fresh double tap did not run (held: " + held + ")");
+                            }
+                        });
+                    });
                     Run("a peer key held while drawing ends does not start its command", () =>
                     {
                         EachPeer(form, (drawing, controller, peer, key, tap) =>
@@ -556,14 +571,16 @@ internal static class Program
                             controller.Session.SetTool(0);
                             Check(ShortcutPeer.Drawing(drawing), "new handle lost the drawing answer");
                             tap(key); tap(key); Check(peer.Runs == 0, "double tap ran on the new handle");
-                            _peerGate = false; controller.RefreshGate();
+                            tap(key); _peerGate = false; controller.RefreshGate();
                             Check(!ShortcutPeer.Drawing(drawing), "closed gate still reported drawing");
-                            tap(key); tap(key); Check(peer.Runs == 1, "peer lost its keys when the gate closed");
+                            tap(key); Check(peer.Runs == 0, "a tap made while drawing counted after the gate closed");
+                            tap(key); Check(peer.Runs == 1, "peer lost its keys when the gate closed");
                             _peerGate = true; controller.RefreshGate(); controller.Session.SetTool(0);
                             Check(ShortcutPeer.Drawing(drawing), "reopened gate not reported");
-                            controller.Dispose();
+                            tap(key); controller.Dispose();
                             Check(!ShortcutPeer.Drawing(drawing), "disposed controller still reported drawing");
-                            tap(key); tap(key); Check(peer.Runs == 2, "peer lost its keys when drawing was disposed");
+                            tap(key); Check(peer.Runs == 1, "a tap made while drawing counted after disposal");
+                            tap(key); Check(peer.Runs == 2, "peer lost its keys when drawing was disposed");
                         });
                         EachPeer(form, (drawing, controller, peer, key, tap) =>
                         {

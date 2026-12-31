@@ -198,6 +198,7 @@ namespace hopperdraw
             if (m.Msg == KeyUpMessage && ReleaseCommand((Keys)m.WParam.ToInt32())) return true;
             return false;
         }
+        private Keys _peerKey; // announced by a peer while drawing and not released yet
         private bool Drawing => _owners.Exists(owner => owner.Drawing?.Invoke() == true);
         private void RouteMouse(int message, IntPtr location, bool after)
         {
@@ -222,10 +223,13 @@ namespace hopperdraw
             {
                 var key = (Keys)message.WParam.ToInt32();
                 if (key != Keys.D) foreach (var owner in _owners.ToArray()) owner.InterruptGesture?.Invoke();
-                // Released peers that never ask DrawingActive announce each key before counting
-                // it as a tap. Claiming it while drawing keeps their FF or GG at a first tap.
-                // The claim has its own lParam, so it cannot answer itself.
-                if (message.LParam.ToInt64() == KeyDownMessage && Drawing) NotifyClaim(_canvas, key);
+                // Released peers that never ask DrawingActive announce a key, then count it as a
+                // tap. Claiming the press keeps their FF or GG from running while drawing; claiming
+                // its release drops the tap they just counted, however drawing ends afterwards.
+                // Claims have their own lParam, so they cannot answer themselves.
+                long kind = message.LParam.ToInt64();
+                if (kind == KeyDownMessage && Drawing) { _peerKey = key; NotifyClaim(_canvas, key); }
+                else if (kind == KeyUpMessage && key == _peerKey) { _peerKey = Keys.None; NotifyClaim(_canvas, key); }
             }
             if (message.Msg == 0x7b)
                 foreach (var owner in _owners.ToArray())
