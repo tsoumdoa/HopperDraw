@@ -59,6 +59,7 @@ internal static class Program
             base.WndProc(ref m);
         }
         internal void BeginFileDrag() => OnDragEnter(new DragEventArgs(new DataObject(),0,0,0,DragDropEffects.Copy,DragDropEffects.None));
+        internal void Recreate() => RecreateHandle();
         internal void EndFileDrag() => OnDragLeave(EventArgs.Empty);
     }
     private static Control _routingCanvas;
@@ -87,15 +88,24 @@ internal static class Program
 
     private static void Run(string name, Action action, CanvasDrawingShortcut.Registration registration = null)
     {
-        _forwarded = _characters = 0;
+        _forwarded = _characters = 0; _running = name;
         try { action(); Console.WriteLine("PASS: " + name); }
         catch (Exception error) { _failures++; Console.WriteLine("FAIL: " + name + ": " + error.Message); }
         Application.DoEvents();
     }
 
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args) => args.Length == 0 && TestDesktop.Run(out int result) ? result : RunAll();
+    private static string _running = "startup";
+    // A stuck test must end the run: its window is on a desktop nobody can see or close.
+    private static void Watch() => new System.Threading.Thread(() =>
     {
+        System.Threading.Thread.Sleep(90000);
+        Console.WriteLine("FAIL: " + _running + ": still running after 90 seconds"); Environment.Exit(1);
+    }) { IsBackground = true }.Start();
+    private static int RunAll()
+    {
+        Watch();
         CurrentStyle.Shared = new CurrentStyle(null); // Keep routing tests out of user settings.
 
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
@@ -167,7 +177,7 @@ internal static class Program
                                 drawing.Focus(); Check(drawing.Focused, "GH canvas cannot focus");
                                 Check(CanvasDrawingShortcut.RegistrationCount(drawing)==0, "gate-off hook/filter installed");
                                 foreach (var key in new[]{Keys.R,Keys.O,Keys.A,Keys.L,Keys.C,Keys.P,Keys.T,Keys.V,Keys.D,Keys.D}) Tap(drawing,key);
-                                Check(!session.Activation.Open && _forwarded==10,"ungated letters or D intercepted");
+                                Check(!session.Activation.Open && _forwarded==10,"ungated letters or D intercepted (forwarded "+_forwarded+" of 10, canvas focused: "+drawing.Focused+")");
                                 enabled=true; controller.RefreshGate();
                                 Check(CanvasDrawingShortcut.RegistrationCount(drawing)==1,"gate-on hook/filter missing or duplicated");
                                 controller.RefreshGate(); Check(CanvasDrawingShortcut.RegistrationCount(drawing)==1,"refresh duplicated registration");
@@ -482,6 +492,131 @@ internal static class Program
                             form.Controls.Remove(editor); canvas.Focus();
                         }
                     });
+                    Run("peers never format or group during a multipoint pause, and work again after Escape", () =>
+                    {
+                        EachPeer(form, (drawing, controller, peer, key, tap) =>
+                        {
+                            var session = controller.Session;
+                            tap(key); tap(key); Check(peer.Runs == 1, "idle double tap did not run");
+                            tap(key); peer.Pending = true;
+                            tap(Keys.D); tap(Keys.D);
+                            Check(session.HasTool && !peer.Armed && !(peer.AsksDrawing && peer.Pending), "starting to draw left a peer gesture waiting");
+                            session.SetTool(0);
+                            foreach (int x in new[] { 10, 50, 90 })
+                            {
+                                session.Draft.Down(0, new Rhino.Geometry.Point3d(x,10,0), new Point(x,10), 1, false, 1);
+                                Check(drawing.ActiveInteraction == null && ShortcutPeer.Drawing(drawing), "pause between points not reported");
+                                tap(key); tap(key); tap(key);
+                                Check(peer.Runs == 1, "double tap ran between points");
+                            }
+                            Check(session.Draft.Points.Count == 3, "peer keys changed the draft");
+                            tap(key); tap(Keys.Back); tap(key);
+                            Check(session.Draft.Points.Count == 2 && peer.Runs == 1, "removing a point let a double tap through");
+                            tap(Keys.Escape); Check(!session.Draft.Active && ShortcutPeer.Drawing(drawing), "armed tool not reported");
+                            tap(key); tap(key); Check(peer.Runs == 1, "double tap ran with a tool armed");
+                            tap(Keys.Escape); Check(!ShortcutPeer.Drawing(drawing), "Select still reported as drawing");
+                            tap(key); Check(peer.Runs == 1, "a tap made while drawing counted after it ended");
+                            tap(key); Check(peer.Runs == 2, "fresh double tap did not run after drawing");
+                        });
+                    });
+                    Run("a peer tap made while drawing does not count after an Escape only Rhino delivers", () =>
+                    {
+                        EachPeer(form, (drawing, controller, peer, key, tap) =>
+                        {
+                            foreach (bool held in new[] { false, true })
+                            {
+                                int runs = peer.Runs; controller.Session.SetTool(0); ResetEscapePair(controller);
+                                if (held) HostKey(drawing, key); else tap(key);
+                                RhinoEscape(controller); Check(!controller.Session.HasTool, "Rhino Escape did not leave the tool");
+                                if (held) HostKey(drawing, key, up:true);
+                                tap(key); Check(peer.Runs == runs, "one fresh tap ran the command (held: " + held + ")");
+                                tap(key); Check(peer.Runs == runs + 1, "fresh double tap did not run (held: " + held + ")");
+                            }
+                        });
+                    });
+                    Run("a peer key held from drawing affects neither a newer gesture nor the next fresh taps", () =>
+                    {
+                        EachPeer(form, (drawing, controller, peer, key, tap) =>
+                        {
+                            void Fresh(string after)
+                            {
+                                int runs = peer.Runs;
+                                tap(key); Check(peer.Runs == runs, "one tap ran the command after " + after);
+                                tap(key); Check(peer.Runs == runs + 1, "fresh double tap failed after " + after);
+                            }
+                            void Hold() { controller.Session.SetTool(0); ResetEscapePair(controller); HostKey(drawing, key); }
+                            Hold(); text.Focus(); HostKey(text, key, up:true); drawing.Focus();
+                            RhinoEscape(controller); Fresh("a release in another control");
+                            Hold(); drawing.Recreate(); drawing.Focus();
+                            RhinoEscape(controller); Fresh("a release lost with the canvas handle");
+                            Hold(); SendMessage(drawing.Handle, 0x104, new IntPtr((int)Keys.Menu), new IntPtr(1));
+                            SendMessage(drawing.Handle, 0x105, new IntPtr((int)key), new IntPtr(1));
+                            RhinoEscape(controller); Fresh("a release while Alt is down");
+                            Hold(); RhinoEscape(controller); tap(Keys.H); peer.Pending = true;
+                            HostKey(drawing, key, up:true); Check(peer.Pending, "a late release cancelled a newer gesture");
+                            Hold(); _peerGate = false; controller.RefreshGate();
+                            HostKey(drawing, key, up:true); Fresh("the gate closed with the key held");
+                            _peerGate = true; controller.RefreshGate();
+                            Hold(); controller.Dispose();
+                            HostKey(drawing, key, up:true); Fresh("disposal with the key held");
+                        });
+                    });
+                    Run("a peer key held while drawing ends does not start its command", () =>
+                    {
+                        EachPeer(form, (drawing, controller, peer, key, tap) =>
+                        {
+                            controller.Session.SetTool(0);
+                            HostKey(drawing, key); HostKey(drawing, key, repeat:true);
+                            tap(Keys.Escape); Check(!controller.Session.HasTool, "Escape did not leave the tool");
+                            HostKey(drawing, key, repeat:true); HostKey(drawing, key, repeat:true); HostKey(drawing, key, up:true);
+                            Check(peer.Runs == 0 && !peer.Armed, "held key armed or ran after drawing");
+                            tap(key); tap(key); Check(peer.Runs == 1, "fresh double tap did not run");
+                        });
+                    });
+                    Run("text editing is reported until it ends and never leaves a peer gesture waiting", () =>
+                    {
+                        EachPeer(form, (drawing, controller, peer, key, tap) =>
+                        {
+                            controller.Session.SetTool(5);
+                            controller.BeginText(controller.Session, new TextShape(), true);
+                            var editor = drawing.Controls.OfType<TextEditorControl>().Single();
+                            Tap(editor, key); Tap(editor, key);
+                            Check(ShortcutPeer.Drawing(drawing) && editor.TextLength == 2 && peer.Runs == 0 && !peer.Armed, "typing reached a peer");
+                            controller.EndEditing(false); drawing.Focus();
+                            Check(ShortcutPeer.Drawing(drawing), "armed Text tool not reported");
+                            tap(key); tap(key); Check(peer.Runs == 0, "double tap ran with Text armed");
+                            tap(Keys.Escape); tap(key); tap(key);
+                            Check(!ShortcutPeer.Drawing(drawing) && peer.Runs == 1, "double tap did not run after text");
+                        });
+                    });
+                    Run("the drawing answer ends with the gate and controller, and survives a new canvas handle", () =>
+                    {
+                        EachPeer(form, (drawing, controller, peer, key, tap) =>
+                        {
+                            controller.Session.SetTool(0);
+                            drawing.Recreate(); drawing.Focus();
+                            Check(ShortcutPeer.Drawing(drawing), "new handle lost the drawing answer");
+                            tap(key); tap(key); Check(peer.Runs == 0, "double tap ran on the new handle");
+                            tap(key); _peerGate = false;
+                            Check(!ShortcutPeer.Drawing(drawing), "a gate closed without a notification still reported drawing");
+                            controller.RefreshGate();
+                            Check(!ShortcutPeer.Drawing(drawing), "closed gate still reported drawing");
+                            tap(key); Check(peer.Runs == 0, "a tap made while drawing counted after the gate closed");
+                            tap(key); Check(peer.Runs == 1, "peer lost its keys when the gate closed");
+                            _peerGate = true; controller.RefreshGate(); controller.Session.SetTool(0);
+                            Check(ShortcutPeer.Drawing(drawing), "reopened gate not reported");
+                            tap(key); controller.Dispose();
+                            Check(!ShortcutPeer.Drawing(drawing), "disposed controller still reported drawing");
+                            tap(key); Check(peer.Runs == 1, "a tap made while drawing counted after disposal");
+                            tap(key); Check(peer.Runs == 2, "peer lost its keys when drawing was disposed");
+                        });
+                        EachPeer(form, (drawing, controller, peer, key, tap) =>
+                        {
+                            controller.Session.SetTool(0); peer.Dispose();
+                            Check(ShortcutPeer.Drawing(drawing), "removing the peer removed drawing");
+                            tap(Keys.Escape); Check(!controller.Session.HasTool, "removing the peer removed drawing keys");
+                        });
+                    });
                     Run("last owner removal restores form preview", () =>
                     {
                         Tap(canvas, Keys.D); Check(_forwarded == 1, "Hook remained after removal");
@@ -523,6 +658,44 @@ internal static class Program
         if (session.Activation.Open) return;
         session.Activation.Route(Keys.D, true, 1000, 500, session.ToolKey, session.SetTool);
         session.Activation.Route(Keys.D, true, 1100, 500, session.ToolKey, session.SetTool);
+    }
+    private static bool _peerGate;
+    // Both attachment orders, peers with and without the drawing query, and both the filtered
+    // message loop and Rhino's native pump (which skips message filters). They share a canvas:
+    // creating a GH_Canvas takes a second and 256 MB.
+    private static void EachPeer(Form form, Action<DrawingCanvas, CanvasAnnotationController, ShortcutPeer, Keys, Action<Keys>> action)
+    {
+        using (var drawing = new DrawingCanvas { Size = new Size(600,350) })
+        {
+            form.Controls.Add(drawing); drawing.BringToFront(); _routingCanvas = drawing;
+            try
+            {
+                foreach (bool peerFirst in new[] { false, true })
+                foreach (bool asks in new[] { true, false })
+                foreach (bool filtered in new[] { true, false })
+                foreach (var key in new[] { Keys.F, Keys.G })
+                {
+                    _peerGate = !peerFirst;
+                    var controller = CanvasAnnotationController.Attach(drawing, () => _peerGate);
+                    using (var peer = new ShortcutPeer(drawing, key, asks))
+                    try
+                    {
+                        _peerGate = true; controller.RefreshGate(); drawing.Focus();
+                        action(drawing, controller, peer, key, k =>
+                        {
+                            if (filtered) Tap(drawing, k); else { HostKey(drawing, k); HostKey(drawing, k, up:true); }
+                        });
+                    }
+                    catch (Exception error)
+                    {
+                        throw new Exception(error.Message + " [" + key + (asks ? ", asks" : ", never asks") + (peerFirst ? ", peer first" : ", drawing first")
+                            + (filtered ? ", message loop" : ", native pump") + ", focused: " + drawing.Focused + "]");
+                    }
+                    finally { controller.Dispose(); }
+                }
+            }
+            finally { _routingCanvas = null; form.Controls.Remove(drawing); }
+        }
     }
     private static void WithController(Form form, Action<DrawingCanvas, CanvasAnnotationController> action)
     {

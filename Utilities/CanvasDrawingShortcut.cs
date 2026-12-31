@@ -131,6 +131,7 @@ namespace hopperdraw
 
         private void Detach()
         {
+            if (_peerKey != Keys.None) NotifyClaim(_canvas, _peerKey); // its release will not be seen
             Application.RemoveMessageFilter(this);
             Hooks.Remove(_canvas);
             _canvas.HandleCreated -= HandleCreated;
@@ -198,6 +199,8 @@ namespace hopperdraw
             if (m.Msg == KeyUpMessage && ReleaseCommand((Keys)m.WParam.ToInt32())) return true;
             return false;
         }
+        private Keys _peerKey; // announced by a peer while drawing and not released yet
+        private bool Drawing => _owners.Exists(owner => owner.Drawing?.Invoke() == true);
         private void RouteMouse(int message, IntPtr location, bool after)
         {
             // RouteMessage only needs presses, the wheel and the completed right
@@ -215,18 +218,29 @@ namespace hopperdraw
         {
             if (message.Msg == DrawingActive && DrawingActive != 0)
             {
-                foreach (var owner in _owners.ToArray())
-                    if (owner.Drawing?.Invoke() == true) { message.Result = new IntPtr(1); return; }
+                if (Drawing) { message.Result = new IntPtr(1); return; }
             }
-            if (message.Msg == KeyObserved && KeyObserved != 0 && (Keys)message.WParam.ToInt32() != Keys.D)
-                foreach (var owner in _owners.ToArray()) owner.InterruptGesture?.Invoke();
+            if (message.Msg == KeyObserved && KeyObserved != 0)
+            {
+                var key = (Keys)message.WParam.ToInt32();
+                if (key != Keys.D) foreach (var owner in _owners.ToArray()) owner.InterruptGesture?.Invoke();
+                // Released peers that never ask DrawingActive announce a key, then count it as a
+                // tap. Claiming the press keeps their FF or GG from running while drawing; claiming
+                // its release drops the tap they just counted, however drawing ends afterwards.
+                // Claims have their own lParam, so they cannot answer themselves.
+                long kind = message.LParam.ToInt64();
+                if (kind == KeyDownMessage && Drawing) { _peerKey = key; NotifyClaim(_canvas, key); }
+                // Any other key's press or claim already made peers drop the tap. Same key: still held.
+                else if (kind != KeyUpMessage && key != _peerKey) _peerKey = Keys.None;
+                else if (kind == KeyUpMessage && key == _peerKey) { _peerKey = Keys.None; NotifyClaim(_canvas, key); }
+            }
             if (message.Msg == 0x7b)
                 foreach (var owner in _owners.ToArray())
                     if (owner.ContextMenu?.Invoke() == true) { message.Result = IntPtr.Zero; return; }
             RouteMouse(message.Msg, message.LParam, false);
             if (message.Msg == KillFocusMessage || message.Msg == 0x215 || message.Msg == 0x1f)
             {
-                if(message.Msg==KillFocusMessage) _commandsDown.Clear();
+                if(message.Msg==KillFocusMessage) { _commandsDown.Clear(); _peerKey = Keys.None; }
                 foreach (var registration in _owners.ToArray()) registration.Lost?.Invoke();
             }
             if (message.Msg == KeyDownMessage && RouteCommand((Keys)message.WParam.ToInt32(), (message.LParam.ToInt64() & (1L << 30)) != 0)) { OwnCommandCharacter((Keys)message.WParam.ToInt32(), message.LParam); message.Result = IntPtr.Zero; return; }

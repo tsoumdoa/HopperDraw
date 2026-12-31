@@ -161,3 +161,7 @@ the Rhino runtime is available; standalone tests skip those checks explicitly.
 - For Rectangle, Ellipse, closed outlines and text boxes (including while typing), convert Straight / Cloud S M L from the style-row Edges chip. Test fill, hatch, hidden border reveal, mixed selections and undo. Open shapes have no Cloud option.
 - Select a smoothed Pen stroke: the Edges control offers Sharp / Round (freehand and Round lines are both curves). Sharp follows every sample and looks jagged; Round restores it. Known; a freehand flag may come later.
 - Set Stroke → None on a shape, then press C and drag: the cloud still draws its outline.
+
+## FF and GG while drawing
+
+- With HopperFormat and HopperGroup installed, select two components, start a Line, click two points and pause. FF and GG do nothing. Esc keeps the line drawn so far, Esc again leaves the tool; then FF and GG work on the first fresh double tap. Repeat with a text box open, after switching documents mid-draft, and with the plugins' components added in the opposite order.
