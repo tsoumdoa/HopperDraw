@@ -500,7 +500,7 @@ internal static class Program
                             tap(key); tap(key); Check(peer.Runs == 1, "idle double tap did not run");
                             tap(key); peer.Pending = true;
                             tap(Keys.D); tap(Keys.D);
-                            Check(session.HasTool && !peer.Armed && !peer.Pending, "starting to draw left a peer gesture waiting");
+                            Check(session.HasTool && !peer.Armed && !(peer.AsksDrawing && peer.Pending), "starting to draw left a peer gesture waiting");
                             session.SetTool(0);
                             foreach (int x in new[] { 10, 50, 90 })
                             {
@@ -568,10 +568,11 @@ internal static class Program
                         {
                             controller.Session.SetTool(0);
                             drawing.Recreate(); drawing.Focus();
-                            controller.Session.SetTool(0);
                             Check(ShortcutPeer.Drawing(drawing), "new handle lost the drawing answer");
                             tap(key); tap(key); Check(peer.Runs == 0, "double tap ran on the new handle");
-                            tap(key); _peerGate = false; controller.RefreshGate();
+                            tap(key); _peerGate = false;
+                            Check(!ShortcutPeer.Drawing(drawing), "a gate closed without a notification still reported drawing");
+                            controller.RefreshGate();
                             Check(!ShortcutPeer.Drawing(drawing), "closed gate still reported drawing");
                             tap(key); Check(peer.Runs == 0, "a tap made while drawing counted after the gate closed");
                             tap(key); Check(peer.Runs == 1, "peer lost its keys when the gate closed");

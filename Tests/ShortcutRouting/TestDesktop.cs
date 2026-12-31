@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
 
 // These tests need steady keyboard focus. On a Windows desktop of their own no other program
 // can take it, and they cannot take it from whoever is using the computer.
@@ -20,7 +21,7 @@ internal static class TestDesktop
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern IntPtr CreateDesktop(string name, IntPtr device, IntPtr mode, int flags, uint access, IntPtr security);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool CreateProcess(string application, string commandLine, IntPtr processSecurity, IntPtr threadSecurity,
+    private static extern bool CreateProcess(string application, StringBuilder commandLine, IntPtr processSecurity, IntPtr threadSecurity,
         bool inherit, int flags, IntPtr environment, string directory, ref StartupInfo startup, out ProcessInformation process);
     [DllImport("kernel32.dll")] private static extern IntPtr GetStdHandle(int id);
     [DllImport("kernel32.dll")] private static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
@@ -38,7 +39,7 @@ internal static class TestDesktop
         };
         string program = Process.GetCurrentProcess().MainModule.FileName;
         if (CreateDesktop(name, IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero) == IntPtr.Zero ||
-            !CreateProcess(program, "\"" + program + "\" here", IntPtr.Zero, IntPtr.Zero, true, 0, IntPtr.Zero, null, ref startup, out var child))
+            !CreateProcess(program, new StringBuilder("\"" + program + "\" here"), IntPtr.Zero, IntPtr.Zero, true, 0, IntPtr.Zero, null, ref startup, out var child))
         {
             Console.WriteLine("No separate desktop (error " + Marshal.GetLastWin32Error() + "): other windows can disturb these tests.");
             return false;

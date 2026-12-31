@@ -50,7 +50,7 @@ namespace hopperdraw
                     _hook.Mouse = Message;
                     _hook.Command = Command;
                     _hook.Lost = Lost;
-                    _hook.Drawing = () => Session.HasTool || Session.Draft.Active || _text != null;
+                    _hook.Drawing = () => Session.Eligible && (Session.HasTool || Session.Draft.Active || _text != null);
                     _hook.InterruptGesture = Session.Activation.ResetGesture;
                     _hook.ContextMenu = ConsumeContextMenu;
                 }

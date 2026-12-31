@@ -15,15 +15,15 @@ internal sealed class ShortcutPeer : NativeWindow, IDisposable
 
     private readonly Control _canvas;
     private readonly Keys _key;
-    private readonly bool _asksDrawing;
+    internal readonly bool AsksDrawing;
     internal bool Armed;            // the first tap of FF/GG; no timeout, so a stale tap always shows
     internal bool Pending;          // GG waiting for a destination click
-    internal int Runs, Claims;
+    internal int Runs;
 
     // asksDrawing: Group 0.2.17 and later. Without: Group up to 0.2.16 and Format up to 0.1.5.
     internal ShortcutPeer(Control canvas, Keys key, bool asksDrawing)
     {
-        _canvas = canvas; _key = key; _asksDrawing = asksDrawing;
+        _canvas = canvas; _key = key; AsksDrawing = asksDrawing;
         canvas.PreviewKeyDown += Preview;
         canvas.HandleCreated += Created; canvas.HandleDestroyed += Destroyed;
         if (canvas.IsHandleCreated) AssignHandle(canvas.Handle);
@@ -46,14 +46,14 @@ internal sealed class ShortcutPeer : NativeWindow, IDisposable
         if (message.Msg == KeyObserved)
         {
             int kind = message.LParam.ToInt32();
-            if (kind == ClaimedKeyDown) { Claims++; Pending = false; }
+            if (kind == ClaimedKeyDown && AsksDrawing) Pending = false; // Group before 0.2.17 only drops the tap
             if ((Keys)message.WParam.ToInt32() != _key || kind != KeyDown && kind != KeyUp) Armed = false;
         }
         else if (message.Msg == KeyDown || message.Msg == KeyUp)
         {
             SendMessage(Handle, KeyObserved, message.WParam, new IntPtr(message.Msg));
             if (message.Msg == KeyDown && (Keys)message.WParam.ToInt32() == _key && _canvas.Focused
-                && Control.ModifierKeys == Keys.None && !(_asksDrawing && Drawing(_canvas)))
+                && Control.ModifierKeys == Keys.None && !(AsksDrawing && Drawing(_canvas)))
             {
                 bool repeat = (message.LParam.ToInt64() & (1L << 30)) != 0;
                 if (!repeat && Armed) { Armed = false; Runs++; }
