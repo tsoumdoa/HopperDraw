@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 	
   <PropertyGroup>
     <!-- Select the framework(s) you wish to target.
@@ -16,7 +16,7 @@
   
   <PropertyGroup>
     <!-- Specifies information for Assembly and Yak -->
-    <Version>0.4.10-beta</Version>
+    <Version>0.4.11-beta</Version>
     <Title>HopperDraw</Title>
     <Company>AEC Tooling</Company>
     <Description>Canvas drawing plugin for Grasshopper</Description>
